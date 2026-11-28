@@ -18,7 +18,11 @@ import {
   normalizeStatusHostname,
   type StatusPageDomainRecord,
 } from '@watchrail/db';
-import { NodeHttpExecutor } from '@watchrail/check-engine';
+import {
+  HTTP_BODY_CAPTURE_LIMIT_BYTES,
+  resolveSafeHttpTarget,
+  UndiciPinnedHttpTransport,
+} from '@watchrail/check-engine';
 import { APP_CONFIG, type AppConfig } from '../../config/config.js';
 import { verifyStatusDomainDns } from './status-domain-dns.js';
 
@@ -75,7 +79,8 @@ export class StatusDomainsService implements OnModuleInit, OnModuleDestroy {
       cnameTarget: process.env.STATUS_DOMAIN_CNAME_TARGET ?? null,
       ownershipVerified: !!domain && fresh(domain.verifiedAt),
       routingVerified: !!domain && fresh(domain.routingVerifiedAt),
-      httpsReady: binding?.httpsReady ?? false,
+      httpsReady:
+        !!binding && binding.id === domain?.id && binding.pageId === page && binding.httpsReady,
     };
   }
   async attach(org: string, page: string, hostname: unknown) {
@@ -118,32 +123,47 @@ export class StatusDomainsService implements OnModuleInit, OnModuleDestroy {
       evidence.routing,
       evidence.error,
     );
-    if (updated && evidence.ownership && evidence.routing) await this.checkHttps(updated);
+    if (
+      evidence.ownership &&
+      evidence.routing &&
+      updated?.verifiedAt &&
+      updated.routingVerifiedAt
+    ) {
+      await this.checkHttps(updated);
+    }
     return this.find(org, page);
   }
   private async checkHttps(domain: StatusPageDomainRecord) {
     let ready = false;
     const challenge = randomBytes(32).toString('hex');
     const proof = createHmac('sha256', this.config.publicStatusPageInternalToken)
-      .update(`status-domain:${domain.id}:${challenge}`)
+      .update(`status-domain:${domain.id}:${domain.statusPageId}:${challenge}`)
       .digest('hex');
     try {
-      const result = await new NodeHttpExecutor().execute({
-        url: `https://${domain.hostname}/`,
+      const signal = AbortSignal.timeout(20_000);
+      const target = await resolveSafeHttpTarget(`https://${domain.hostname}/`, { signal });
+      const response = await new UndiciPinnedHttpTransport().request({
+        target,
+        signal,
         method: 'GET',
-        requestHeaders: [{ name: 'x-watchrail-domain-challenge', value: challenge }],
-        followRedirects: false,
-        signal: AbortSignal.timeout(20_000),
-        captureResponseBody: false,
+        headers: [
+          { name: 'x-watchrail-domain-challenge', value: challenge },
+          { name: 'accept-encoding', value: 'identity' },
+        ],
       });
-      ready =
-        result.type === 'RESPONSE' &&
-        result.statusCode === 200 &&
-        result.headers.some(
-          (header) =>
-            header.name.toLowerCase() === 'x-watchrail-domain-proof' &&
-            header.values.includes(proof),
-        );
+      const isHtml = response.headers.some(
+        ({ name, values }) =>
+          name.toLowerCase() === 'content-type' &&
+          values.some((v) => /^text\/html(?:;|$)/iu.test(v)),
+      );
+      if (response.statusCode === 200 && isHtml) {
+        // The renderer places its signed attribute on the opening main tag, before
+        // any component history. Keep the same read bound for arbitrarily large pages.
+        const prefix = await response.captureEncodedBody(HTTP_BODY_CAPTURE_LIMIT_BYTES, 'prefix');
+        ready = Buffer.from(prefix).includes(`data-watchrail-domain-proof="${proof}"`);
+      } else {
+        await response.discardBody();
+      }
     } catch {
       /* Unreachable/invalid TLS never means Ready. */
     }

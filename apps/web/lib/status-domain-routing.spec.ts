@@ -1,4 +1,3 @@
-import { createHmac } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { routeStatusDomain } from './status-domain-routing';
@@ -23,7 +22,7 @@ describe('custom status host routing', () => {
     expect(await routeStatusDomain(req('/settings', 'app.watchrail.com'))).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
   });
-  it('rewrites only to the verified page and signs the readiness challenge', async () => {
+  it('forwards resolved IDs to the renderer and defers proof until rendering', async () => {
     const challenge = 'a'.repeat(64);
     const response = await routeStatusDomain(
       req('/', undefined, { 'x-watchrail-domain-challenge': challenge }),
@@ -31,11 +30,13 @@ describe('custom status host routing', () => {
     expect(response?.headers.get('x-middleware-rewrite')).toBe(
       'https://status.customer.com/status/customer-one',
     );
-    expect(response?.headers.get('x-watchrail-domain-proof')).toBe(
-      createHmac('sha256', 'internal-test-token')
-        .update(`status-domain:binding-one:${challenge}`)
-        .digest('hex'),
+    expect(response?.headers.get('x-middleware-request-x-watchrail-bound-page-id')).toBe(
+      binding.pageId,
     );
+    expect(response?.headers.get('x-middleware-request-x-watchrail-bound-domain-id')).toBe(
+      binding.id,
+    );
+    expect(response?.headers.get('x-watchrail-domain-proof')).toBeNull();
     expect(response?.headers.get('cache-control')).toBe('no-store');
   });
   it.each([

@@ -62,7 +62,7 @@ describe('status page domain ownership', () => {
     ])
       expect(normalizeStatusHostname(host)).toBeNull();
   });
-  it('isolates claims by tenant and rejects globally duplicated hostnames', async () => {
+  it('isolates pending challenges and lets the DNS owner verify behind an unrelated pending claim', async () => {
     const a = await page('one');
     const b = await page('two', foreign);
     const claim = await domains.attach(org, a.id, 'status.example.com');
@@ -70,12 +70,99 @@ describe('status page domain ownership', () => {
     expect((await domains.attach(org, a.id, 'STATUS.EXAMPLE.COM')).verificationToken).toBe(
       claim.verificationToken,
     );
-    await expect(domains.attach(foreign, b.id, 'status.example.com')).rejects.toThrow(
-      'already assigned',
+    const owner = await domains.attach(foreign, b.id, claim.hostname);
+    expect(owner.verificationToken).not.toBe(claim.verificationToken);
+    await domains.recordCheck(
+      (await domains.claimCheck(org, a.id))!,
+      false,
+      true,
+      'OWNERSHIP_NOT_VERIFIED',
     );
+    expect(await domains.resolve(claim.hostname)).toBeNull();
+    await domains.recordCheck((await domains.claimCheck(foreign, b.id))!, true, true, null);
+    expect(await domains.resolve(claim.hostname)).toMatchObject({ id: owner.id, pageId: b.id });
+    expect(await domains.eligibleHostnames()).toEqual([claim.hostname]);
     await expect(domains.find(foreign, a.id)).rejects.toThrow('not found');
     await expect(domains.remove(foreign, a.id)).rejects.toThrow('not found');
     expect(await domains.find(org, a.id)).not.toBeNull();
+  });
+  it('admits one verified owner when two pending claims prove DNS concurrently', async () => {
+    const a = await page('one');
+    const b = await page('two', foreign);
+    const hostname = 'status.example.com';
+    await Promise.all([
+      domains.attach(org, a.id, hostname),
+      domains.attach(foreign, b.id, hostname),
+    ]);
+    const attempts = await Promise.all([
+      domains.claimCheck(org, a.id),
+      domains.claimCheck(foreign, b.id),
+    ]);
+    const results = await Promise.all(
+      attempts.map((attempt) => domains.recordCheck(attempt!, true, true, null)),
+    );
+    const winners = results.filter((row) => row?.verifiedAt);
+    const blocked = results.filter((row) => row?.lastError === 'HOSTNAME_IN_USE');
+    expect(winners).toHaveLength(1);
+    expect(blocked).toHaveLength(1);
+    expect(await domains.resolve(hostname)).toMatchObject({ id: winners[0]!.id });
+    await expect(
+      connection.pool.query('update status_page_domains set verified_at = now() where id = $1', [
+        blocked[0]!.id,
+      ]),
+    ).rejects.toMatchObject({
+      code: '23505',
+      constraint: 'status_page_domains_verified_hostname_unique',
+    });
+  });
+
+  it('protects a fresh owner, then transfers an expired binding with fresh proof and fences the old checks', async () => {
+    const a = await page('one');
+    const b = await page('two', foreign);
+    const hostname = 'status.example.com';
+    await domains.attach(org, a.id, hostname);
+    const ownerCheck = (await domains.claimCheck(org, a.id))!;
+    const incumbent = (await domains.recordCheck(ownerCheck, true, true, null))!;
+    await domains.recordHttps(incumbent, true);
+    const challenger = await domains.attach(foreign, b.id, hostname);
+    const attempt = (await domains.claimCheck(foreign, b.id))!;
+    expect(await domains.recordCheck(attempt, true, true, null)).toMatchObject({
+      verifiedAt: null,
+      lastError: 'HOSTNAME_IN_USE',
+    });
+    expect(await domains.resolve(hostname)).toMatchObject({ id: incumbent.id, httpsReady: true });
+    await connection.pool.query(
+      "update status_page_domains set verified_at=now()-interval '25 hours' where id=$1",
+      [incumbent.id],
+    );
+    expect(await domains.resolve(hostname)).toBeNull();
+
+    await connection.pool.query(
+      "update status_page_domains set last_checked_at=now()-interval '1 minute'",
+    );
+    const noProof = (await domains.claimCheck(foreign, b.id))!;
+    await domains.recordCheck(noProof, false, true, 'OWNERSHIP_NOT_VERIFIED');
+    expect((await domains.find(org, a.id))?.verifiedAt).toEqual(expect.any(Date));
+    expect(await domains.eligibleHostnames()).toEqual([]);
+    await connection.pool.query(
+      "update status_page_domains set last_checked_at=now()-interval '1 minute' where id=$1",
+      [challenger.id],
+    );
+    const fresh = (await domains.claimCheck(foreign, b.id))!;
+    await domains.recordCheck(fresh, true, true, null);
+    expect(await domains.resolve(hostname)).toMatchObject({
+      id: challenger.id,
+      pageId: b.id,
+      httpsReady: false,
+    });
+    expect(await domains.recordCheck(ownerCheck, true, true, null)).toBeNull();
+    expect(await domains.recordHttps(incumbent, true)).toBeNull();
+    expect(await domains.find(org, a.id)).toMatchObject({
+      verifiedAt: null,
+      httpsVerifiedAt: null,
+    });
+    await domains.remove(org, a.id);
+    expect(await domains.resolve(hostname)).toMatchObject({ id: challenger.id });
   });
   it('claims verification atomically and fences deleted/recreated domain results', async () => {
     const p = await page('one');

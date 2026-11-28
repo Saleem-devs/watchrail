@@ -3,7 +3,7 @@
 	auto_https disable_redirects
 	https_port 8443
 	on_demand_tls {
-		ask http://127.0.0.1:4000/api/internal/status-domains/ask?key={$STATUS_DOMAIN_CADDY_ASK_SECRET}
+		ask http://127.0.0.1:4000/api/internal/status-domains/ask?key={$STATUS_DOMAIN_CADDY_ASK_QUERY_VALUE}
 	}
 	servers {
 		protocols h1 h2

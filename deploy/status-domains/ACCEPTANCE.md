@@ -47,3 +47,22 @@ On 2026-11-25 UTC the shared Boston VPS started serving [Custom-domain HTTPS QA]
 - Nginx owns public 443 and forwards eligible QA SNI to Caddy. All other TLS hosts use the existing Nginx vhosts. The two-hour stream idle timeout preserves existing long-lived WebSocket connections. API, web, Caddy and the existing TLS backends listen on loopback. QA Postgres has a private volume and no published port.
 - Both existing HTTPS applications returned HTTP 200 in all 69 probe rounds across the cutover. Their original certificates, HTTP redirects and client-IP logging passed verification. Both application containers kept running, and both Certbot renewal dry runs succeeded.
 - Caddy stores certificates in a persistent volume and manages renewal. The first renewal of the public QA certificate remains a future production observation.
+
+## PR review corrections — 2026-11-28
+
+The following checks exercised migration `0068` and the corrected code locally. The Boston acceptance above exercised the earlier release.
+
+| Command | Result |
+| --- | --- |
+| `pnpm --filter @watchrail/db exec vitest run src/status-page-domain-repository.integration.spec.ts src/status-page-repository.integration.spec.ts src/status-page-subscription-repository.integration.spec.ts src/public-status-page-repository.integration.spec.ts src/migrations.migration.spec.ts` | 44 passed |
+| `pnpm --filter @watchrail/api exec vitest run test/public-status-pages.integration.spec.ts test/status-pages.integration.spec.ts` | 14 passed |
+| `pnpm --filter @watchrail/api test` | 131 passed |
+| `pnpm --filter @watchrail/check-engine exec vitest run` | 419 passed |
+| `pnpm --filter @watchrail/web exec vitest run --maxWorkers=2` | 189 passed. Two unrelated UI tests reached their five-second timeout in an earlier concurrent run. |
+| `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s deploy/status-domains -p 'test_*.py'` | 6 passed |
+
+- The PostgreSQL cases exercised a slug rename and reuse between lookup and rendering, independent pending claims, simultaneous ownership checks and transfer after expiry. A verified row installed under `0067` retained its DNS evidence after migration. Its old in-flight check could no longer mark it Ready.
+- All eight local HTTP cases passed against a production Next.js build with a fixture API. The matched page returned 200 with the expected proof on the opening `main` tag. The status, incident history and subscription routes loaded. After slug reuse, the custom host returned 404 and the primary URL served the replacement page. A missing or mismatched identity from the API also returned 404 without a proof.
+- The fixture used `next start -H localhost`. A separate direct-host run with `-H 127.0.0.1` returned 404 before fetching page content. The QA deployment publishes a loopback Docker port and uses a container-wide Next listener. The corrected release still requires an HTTPS recheck on that deployment.
+- The pinned Caddy image passed configuration validation with all capabilities dropped. The ask URL in the adapted configuration round-tripped a synthetic base64 secret containing reserved characters. No production secret was used.
+- The production web build, API/web/database/check-engine typechecks and changed-file ESLint passed.

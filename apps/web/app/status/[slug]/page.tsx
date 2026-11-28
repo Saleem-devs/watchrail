@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { loadPublicStatusPage } from '../../../lib/public-status-page';
+import { loadPublicStatusPage, loadPublicStatusRender } from '../../../lib/public-status-page';
 import { StatusPageRefresh } from './status-page-refresh';
 import { StatusPageView, publicStatusLabel } from './status-page-view';
 
@@ -19,11 +19,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function PublicStatusPage({ params }: Props) {
   const { slug } = await params;
-  const page = await loadPublicStatusPage(slug);
-  if (!page) notFound();
+  const result = await loadPublicStatusRender(slug);
+  if (!result) notFound();
   return (
     <>
-      <StatusPageView page={page} />
+      <StatusPageView page={result.page} domainProof={result.proof} />
       <StatusPageRefresh />
     </>
   );

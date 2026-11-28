@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { parse } from 'tldts';
 import { isIP } from 'node:net';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, ne, sql } from 'drizzle-orm';
 import type { WatchrailDatabase } from './client.js';
 import { statusPageDomains, statusPages } from './schema.js';
 import { StatusPageNotFoundError } from './status-page-repository.js';
@@ -77,19 +77,19 @@ export class StatusPageDomainRepository {
           hostname,
           verificationToken: randomBytes(32).toString('hex'),
         })
-        .onConflictDoNothing()
         .returning();
-      if (!created) throw new StatusDomainConflictError('This domain is already assigned.');
-      return created;
+      return created!;
     });
   }
 
   async remove(organizationId: string, statusPageId: string) {
-    await this.find(organizationId, statusPageId);
+    const binding = await this.find(organizationId, statusPageId);
+    if (!binding) return;
     await this.db
       .delete(statusPageDomains)
       .where(
         and(
+          eq(statusPageDomains.id, binding.id),
           eq(statusPageDomains.organizationId, organizationId),
           eq(statusPageDomains.statusPageId, statusPageId),
         ),
@@ -150,12 +150,14 @@ export class StatusPageDomainRepository {
 
   /** Claim before DNS I/O, so concurrent requests cannot bypass the recheck cooldown. */
   async claimCheck(organizationId: string, statusPageId: string) {
-    await this.find(organizationId, statusPageId);
+    const binding = await this.find(organizationId, statusPageId);
+    if (!binding) return null;
     const [domain] = await this.db
       .update(statusPageDomains)
       .set({ lastCheckedAt: sql`clock_timestamp()`, checkToken: sql`gen_random_uuid()` })
       .where(
         and(
+          eq(statusPageDomains.id, binding.id),
           eq(statusPageDomains.organizationId, organizationId),
           eq(statusPageDomains.statusPageId, statusPageId),
           sql`(${statusPageDomains.lastCheckedAt} is null or ${statusPageDomains.lastCheckedAt} < clock_timestamp() - interval '30 seconds')`,
@@ -171,25 +173,72 @@ export class StatusPageDomainRepository {
     routing: boolean,
     error: string | null,
   ) {
-    // Fence stale DNS results when a domain is removed/recreated or a later check supersedes it.
-    const [updated] = await this.db
-      .update(statusPageDomains)
-      .set({
-        verifiedAt: ownership ? sql`clock_timestamp()` : null,
-        routingVerifiedAt: routing ? sql`clock_timestamp()` : null,
-        lastError: error,
-        httpsVerifiedAt: null,
-        httpsError: null,
-      })
-      .where(
-        and(
-          eq(statusPageDomains.id, domain.id),
-          eq(statusPageDomains.organizationId, domain.organizationId),
-          eq(statusPageDomains.verificationToken, domain.verificationToken),
-          eq(statusPageDomains.checkToken, domain.checkToken!),
-        ),
-      )
-      .returning();
-    return updated ?? null;
+    return this.db.transaction(async (tx) => {
+      // Pending challenges have no unique host row to lock. Serialize the ownership
+      // decision for the hostname, then revalidate the attempt before touching any owner.
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${'status-domain:' + domain.hostname}, 0))`,
+      );
+      const [attempt] = await tx
+        .select({ id: statusPageDomains.id })
+        .from(statusPageDomains)
+        .where(
+          and(
+            eq(statusPageDomains.id, domain.id),
+            eq(statusPageDomains.hostname, domain.hostname),
+            eq(statusPageDomains.organizationId, domain.organizationId),
+            eq(statusPageDomains.verificationToken, domain.verificationToken),
+            eq(statusPageDomains.checkToken, domain.checkToken!),
+          ),
+        )
+        .for('update');
+      if (!attempt) return null;
+
+      let grantOwnership = ownership;
+      if (ownership) {
+        const [incumbent] = await tx
+          .select({
+            id: statusPageDomains.id,
+            fresh: sql<boolean>`${statusPageDomains.verifiedAt} > clock_timestamp() - interval '24 hours'`,
+          })
+          .from(statusPageDomains)
+          .where(
+            and(
+              eq(statusPageDomains.hostname, domain.hostname),
+              ne(statusPageDomains.id, domain.id),
+              isNotNull(statusPageDomains.verifiedAt),
+            ),
+          )
+          .for('update');
+        if (incumbent?.fresh) {
+          grantOwnership = false;
+        } else if (incumbent) {
+          await tx
+            .update(statusPageDomains)
+            .set({
+              verifiedAt: null,
+              routingVerifiedAt: null,
+              httpsVerifiedAt: null,
+              httpsError: null,
+              checkToken: null,
+              lastError: 'OWNERSHIP_NOT_VERIFIED',
+            })
+            .where(eq(statusPageDomains.id, incumbent.id));
+        }
+      }
+
+      const [updated] = await tx
+        .update(statusPageDomains)
+        .set({
+          verifiedAt: grantOwnership ? sql`clock_timestamp()` : null,
+          routingVerifiedAt: routing ? sql`clock_timestamp()` : null,
+          lastError: ownership && !grantOwnership ? 'HOSTNAME_IN_USE' : error,
+          httpsVerifiedAt: null,
+          httpsError: null,
+        })
+        .where(eq(statusPageDomains.id, attempt.id))
+        .returning();
+      return updated;
+    });
   }
 }

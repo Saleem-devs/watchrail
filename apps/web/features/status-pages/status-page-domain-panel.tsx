@@ -15,6 +15,7 @@ type DomainState = {
     hostname: string;
     verificationToken: string;
     lastCheckedAt: string | null;
+    lastError: string | null;
   };
 };
 
@@ -172,7 +173,11 @@ export function StatusPageDomainPanel({
               <Step
                 label="Ownership"
                 done={state.ownershipVerified}
-                pending="TXT record not verified"
+                pending={
+                  domain.lastError === 'HOSTNAME_IN_USE'
+                    ? 'Another page still has verified ownership'
+                    : 'TXT record not verified'
+                }
               />
               <Step label="DNS routing" done={state.routingVerified} pending="CNAME not verified" />
               <Step
@@ -185,8 +190,9 @@ export function StatusPageDomainPanel({
             </ol>
             <div>
               <p className="mt-0 mb-3 text-sm text-rail-subtle">
-                Add these records at your DNS provider, then check the connection. Keep both records
-                in place.
+                {domain.lastError === 'HOSTNAME_IN_USE'
+                  ? 'To transfer this domain, replace the previous Watchrail TXT value with the one below. Check again after the previous verification clears or expires (up to 24 hours).'
+                  : 'Add these records at your DNS provider, then check the connection. Keep both records in place.'}
               </p>
               <div className="hidden overflow-x-auto rounded-rail-control border border-rail-border sm:block">
                 <table className="w-full text-left text-sm">

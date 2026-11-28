@@ -26,6 +26,17 @@ function isPublicPath(pathname: string): boolean {
 export async function proxy(request: NextRequest): Promise<NextResponse | undefined> {
   const customDomain = await routeStatusDomain(request);
   if (customDomain) return customDomain;
+  // Bound identity is supplied by the custom-domain resolver only.
+  let forwarded: NextResponse | undefined;
+  if (
+    request.headers.has('x-watchrail-bound-page-id') ||
+    request.headers.has('x-watchrail-bound-domain-id')
+  ) {
+    const headers = new Headers(request.headers);
+    headers.delete('x-watchrail-bound-page-id');
+    headers.delete('x-watchrail-bound-domain-id');
+    forwarded = NextResponse.next({ request: { headers } });
+  }
   const { pathname } = request.nextUrl;
 
   // Let Next.js internals pass through unconditionally.
@@ -37,7 +48,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse | undefi
     pathname === '/sitemap.xml' ||
     pathname === '/robots.txt'
   ) {
-    return undefined;
+    return forwarded;
   }
 
   const sessionCookie =
@@ -54,7 +65,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse | undefi
     return NextResponse.redirect(url);
   }
 
-  return undefined;
+  return forwarded;
 }
 
 export const config = {

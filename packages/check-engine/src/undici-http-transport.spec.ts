@@ -159,6 +159,30 @@ describe('createPinnedLookup', () => {
     expect(body.byteLength).toBe(HTTP_BODY_CAPTURE_LIMIT_BYTES);
   });
 
+  it('returns only the requested prefix without waiting for the rest of the page', async () => {
+    const server = createServer((_request, reply) => {
+      reply.write('page evidence and more content');
+    });
+    servers.push(server);
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const address = server.address();
+    if (address === null || typeof address === 'string') throw new Error('Expected TCP address.');
+
+    const response = await new UndiciPinnedHttpTransport().request({
+      target: {
+        url: new URL(`http://original.example:${address.port}/`),
+        hostname: 'original.example',
+        port: address.port,
+        addresses: [{ address: '127.0.0.1', family: 4 }],
+      },
+      method: 'GET',
+      signal: AbortSignal.timeout(2000),
+    });
+    const prefix = await response.captureEncodedBody('page evidence'.length, 'prefix');
+    expect(Buffer.from(prefix).toString()).toBe('page evidence');
+  });
+
   it('stops an encoded response stream at limit plus one byte', async () => {
     const server = createServer((_request, reply) => {
       reply.writeHead(200).end(Buffer.alloc(HTTP_BODY_CAPTURE_LIMIT_BYTES + 1, 97));

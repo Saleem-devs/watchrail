@@ -10,6 +10,7 @@ import {
   Res,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { z } from 'zod';
 import { StatusPageSubscriptionRepository, normalizeSubscriptionEmail } from '@watchrail/db';
 import { Public } from '../../auth/auth.guard.js';
 import { APP_CONFIG, type AppConfig } from '../../config/config.js';
@@ -56,8 +57,12 @@ export class StatusSubscriptionsController {
         message: 'Enter a valid email address.',
       });
     }
+    const pageId = request.get('x-watchrail-bound-page-id');
+    if (pageId !== undefined && !z.uuid().safeParse(pageId).success) {
+      throw new BadRequestException('Invalid bound page ID.');
+    }
     if (await this.subscriptions.consumeLimit(`page:${data.slug}`, 100)) {
-      await this.subscriptions.request(data.slug, data.email, this.config.authEmailKeyring);
+      await this.subscriptions.request(data.slug, data.email, this.config.authEmailKeyring, pageId);
     }
     return { message: 'If eligible, a confirmation email will arrive shortly. Check your inbox.' };
   }

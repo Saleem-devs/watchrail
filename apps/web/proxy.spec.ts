@@ -14,6 +14,21 @@ describe('Next.js sign-in proxy', () => {
     },
   );
 
+  it('clears client-supplied bound IDs on the primary site before a public page loads', async () => {
+    const url = 'https://watchrail.example.test/status/example';
+    const response = await proxy(
+      new NextRequest(url, {
+        headers: {
+          'x-watchrail-bound-page-id': 'untrusted',
+          'x-watchrail-bound-domain-id': 'untrusted',
+        },
+      }),
+    );
+    expect(response?.headers.get('x-middleware-next')).toBe('1');
+    expect(response?.headers.get('x-middleware-override-headers')).not.toContain(
+      'x-watchrail-bound',
+    );
+  });
   it('redirects protected pages for requests without a session cookie', async () => {
     const request = new NextRequest('https://watchrail.example.test/settings/organization');
     const response = await proxy(request);

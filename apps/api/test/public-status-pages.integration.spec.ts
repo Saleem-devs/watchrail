@@ -95,6 +95,14 @@ describe('public status page API', () => {
         .send({ slug: 'subscriber-status', email })
         .expect(400);
     }
+    // A form from a custom host must never subscribe a visitor to the new holder of its old slug.
+    await request(app.getHttpServer())
+      .post('/api/public/status-subscriptions')
+      .set('x-watchrail-bound-page-id', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb')
+      .send({ slug: 'subscriber-status', email: 'visitor@example.com' })
+      .expect(202);
+    expect(await database.select().from(statusPageSubscribers)).toHaveLength(0);
+    expect(await database.select().from(statusPageEmailDeliveries)).toHaveLength(0);
     const subscribed = await request(app.getHttpServer())
       .post('/api/public/status-subscriptions')
       .send({ slug: 'subscriber-status', email: 'subscriber@example.com' })
@@ -212,13 +220,22 @@ describe('public status page API', () => {
   });
 
   it('serves SSR through a server-authenticated global-only limiter path', async () => {
-    for (let index = 0; index < 2; index += 1) {
-      await request(app.getHttpServer())
-        .get('/api/internal/status-pages/acme-status')
-        .set('x-watchrail-internal-token', 'test-internal-status-page-token-0001')
-        .expect(200)
-        .expect('Cache-Control', 'no-store');
-    }
+    const snapshot = await new PublicStatusPageRepository(database).findPublishedSnapshot(
+      'acme-status',
+    );
+    const matched = await request(app.getHttpServer())
+      .get('/api/internal/status-pages/acme-status')
+      .set('x-watchrail-internal-token', 'test-internal-status-page-token-0001')
+      .set('x-watchrail-bound-page-id', snapshot!.pageId)
+      .expect(200)
+      .expect('Cache-Control', 'no-store');
+    expect(matched.body).toMatchObject({ pageId: snapshot!.pageId, data: { slug: 'acme-status' } });
+    await request(app.getHttpServer())
+      .get('/api/internal/status-pages/acme-status')
+      .set('x-watchrail-internal-token', 'test-internal-status-page-token-0001')
+      .set('x-watchrail-bound-page-id', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb')
+      .expect(404)
+      .expect('Cache-Control', 'no-store');
     await request(app.getHttpServer())
       .get('/api/internal/status-pages/acme-status')
       .set('x-watchrail-internal-token', 'test-internal-status-page-token-0001')
@@ -234,7 +251,7 @@ describe('public status page API', () => {
   it('marks projection failures no-store', async () => {
     const repository = app.get(PublicStatusPageRepository);
     const failure = vi
-      .spyOn(repository, 'findPublishedBySlug')
+      .spyOn(repository, 'findPublishedSnapshot')
       .mockRejectedValueOnce(new Error('synthetic projection failure'));
     const response = await request(app.getHttpServer())
       .get('/api/public/status-pages/failing-page')

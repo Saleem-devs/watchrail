@@ -351,6 +351,10 @@ describe('status page settings API', () => {
       .query({ domain: 'status.example.com', key: secret })
       .expect(404);
     const domains = new StatusPageDomainRepository(database);
+    const pending = await domains.attach(organizationB, foreign.id, 'status.example.com');
+    const owned = (await request(app.getHttpServer()).get(path).expect(200)).body.data;
+    expect(owned.domain.verificationToken).not.toBe(pending.verificationToken);
+    expect(owned.httpsReady).toBe(false);
     const claim = (await domains.claimCheck(org, page.id))!;
     await domains.recordCheck(claim, true, true, null);
     await request(app.getHttpServer())

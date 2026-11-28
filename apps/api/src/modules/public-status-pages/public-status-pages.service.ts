@@ -10,10 +10,19 @@ export class PublicStatusPagesService {
   ) {}
 
   async find(slug: string): Promise<PublicStatusPageProjectionV1> {
+    return (await this.findForRender(slug)).data;
+  }
+
+  async findForRender(slug: string, expectedPageId?: string) {
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(slug) || slug.length < 3 || slug.length > 63) {
       this.notFound();
     }
-    const page = await this.pages.findPublishedBySlug(slug);
+    if (
+      expectedPageId !== undefined &&
+      !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu.test(expectedPageId)
+    )
+      this.notFound();
+    const page = await this.pages.findPublishedSnapshot(slug, expectedPageId);
     if (!page) this.notFound();
     return page;
   }

@@ -41,4 +41,21 @@ describe('custom domain readiness presentation', () => {
     expect(await screen.findByText('Page unpublished')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Open page' })).not.toBeInTheDocument();
   });
+  it('explains how to transfer a hostname while another page has verified ownership', async () => {
+    const data = {
+      ...state,
+      ownershipVerified: false,
+      domain: { ...state.domain, lastError: 'HOSTNAME_IN_USE' },
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(Response.json({ data }))),
+    );
+    render(<StatusPageDomainPanel pageId="page" published />);
+    expect(
+      await screen.findByText('Another page still has verified ownership'),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/replace the previous Watchrail TXT value/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open page' })).not.toBeInTheDocument();
+  });
 });

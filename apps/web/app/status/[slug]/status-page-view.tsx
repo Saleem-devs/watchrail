@@ -29,10 +29,20 @@ function statusHeadline(status: PublicStatusState): string {
   return 'Service status unavailable';
 }
 
-export function StatusPageView({ page }: { page: PublicStatusPageProjectionV1 }) {
+export function StatusPageView({
+  page,
+  domainProof,
+}: {
+  page: PublicStatusPageProjectionV1;
+  domainProof?: string | undefined;
+}) {
   const names = new Map(page.components.map((component) => [component.id, component.displayName]));
   return (
-    <main data-watchrail-workspace className="min-h-svh w-full bg-rail-canvas text-rail-text">
+    <main
+      data-watchrail-domain-proof={domainProof}
+      data-watchrail-workspace
+      className="min-h-svh w-full bg-rail-canvas text-rail-text"
+    >
       <div className="mx-auto w-full max-w-[760px] px-4 pb-20 sm:px-6">
         <StatusPageHeader page={page} active="status" />
 

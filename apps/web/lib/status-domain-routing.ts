@@ -1,4 +1,3 @@
-import { createHmac } from 'node:crypto';
 import { type NextRequest, NextResponse } from 'next/server';
 
 /** Unknown Host headers never fall through to the authenticated application. */
@@ -30,7 +29,7 @@ export async function routeStatusDomain(request: NextRequest): Promise<NextRespo
     );
     if (!response.ok) return denied();
     binding = ((await response.json()) as { data: typeof binding }).data;
-    if (!binding?.id || !/^[a-z0-9-]+$/u.test(binding.slug)) return denied();
+    if (!binding?.id || !binding.pageId || !/^[a-z0-9-]+$/u.test(binding.slug)) return denied();
   } catch {
     return new NextResponse('Status page temporarily unavailable.', {
       status: 503,
@@ -54,14 +53,11 @@ export async function routeStatusDomain(request: NextRequest): Promise<NextRespo
   if (!allowed) return denied();
   const url = request.nextUrl.clone();
   if (path === '/') url.pathname = base;
-  const result = path === '/' ? NextResponse.rewrite(url) : NextResponse.next();
+  const headers = new Headers(request.headers);
+  headers.set('x-watchrail-bound-page-id', binding.pageId);
+  headers.set('x-watchrail-bound-domain-id', binding.id);
+  const init = { request: { headers } };
+  const result = path === '/' ? NextResponse.rewrite(url, init) : NextResponse.next(init);
   result.headers.set('Cache-Control', 'no-store');
-  const challenge = request.headers.get('x-watchrail-domain-challenge') ?? '';
-  if (/^[a-f0-9]{64}$/u.test(challenge)) {
-    result.headers.set(
-      'x-watchrail-domain-proof',
-      createHmac('sha256', token).update(`status-domain:${binding.id}:${challenge}`).digest('hex'),
-    );
-  }
   return result;
 }
