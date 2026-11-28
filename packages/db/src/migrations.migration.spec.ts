@@ -5,6 +5,7 @@ import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { createDatabaseConnection, type DatabaseConnection } from './client.js';
+import { StatusPageDomainRepository } from './status-page-domain-repository.js';
 
 const existingMonitor = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -397,7 +398,62 @@ describe('database migrations', () => {
       where organization_id = ${existingMonitor.organizationId}
     `);
     await applyMigration(migrations, escalationPolicyMigrationIndex);
-    for (let index = escalationPolicyMigrationIndex + 1; index < migrations.length; index += 1) {
+    const verifiedHostIndex = migrations.findIndex((migration) =>
+      migration.sql.some((statement) =>
+        statement.includes('CREATE UNIQUE INDEX "status_page_domains_verified_hostname_unique"'),
+      ),
+    );
+    expect(verifiedHostIndex).toBeGreaterThan(escalationPolicyMigrationIndex);
+    for (let index = escalationPolicyMigrationIndex + 1; index < verifiedHostIndex; index += 1) {
+      await applyMigration(migrations, index);
+    }
+    const installedDomain = await connection.db.execute<{ status_page_id: string }>(sql`
+      with page as (
+        insert into status_pages (organization_id, project_id, name, slug, published)
+        select organization_id, id, 'Existing status page', 'existing-domain', true from projects
+        where organization_id = ${existingMonitor.organizationId} limit 1
+        returning id, organization_id
+      )
+      insert into status_page_domains (
+        organization_id, status_page_id, hostname, verification_token, check_token,
+        last_checked_at, verified_at, routing_verified_at, https_verified_at
+      )
+      select organization_id, id, 'status.example.com', gen_random_uuid()::text, gen_random_uuid(),
+        now(), now(), now(), now() from page
+      returning *
+    `);
+    expect(installedDomain.rows).toHaveLength(1);
+    const domainRepo = new StatusPageDomainRepository(connection.db);
+    const installed = installedDomain.rows[0]!;
+    const previousAttempt = (await domainRepo.find(
+      existingMonitor.organizationId,
+      installed.status_page_id,
+    ))!;
+    expect(previousAttempt.httpsVerifiedAt).toBeInstanceOf(Date);
+
+    await applyMigration(migrations, verifiedHostIndex);
+    const upgradedDomain = await connection.db.execute(sql`
+      select * from status_page_domains where hostname = 'status.example.com'
+    `);
+    expect(upgradedDomain.rows).toEqual([
+      {
+        ...installed,
+        check_token: null,
+        last_checked_at: null,
+        https_verified_at: null,
+      },
+    ]);
+    expect(await domainRepo.recordHttps(previousAttempt, true)).toBeNull();
+    expect(await domainRepo.resolve(previousAttempt.hostname)).toMatchObject({
+      id: previousAttempt.id,
+      pageId: installed.status_page_id,
+      httpsReady: false,
+    });
+    expect(await domainRepo.dueChecks()).toContainEqual({
+      organizationId: existingMonitor.organizationId,
+      statusPageId: installed.status_page_id,
+    });
+    for (let index = verifiedHostIndex + 1; index < migrations.length; index += 1) {
       await applyMigration(migrations, index);
     }
 

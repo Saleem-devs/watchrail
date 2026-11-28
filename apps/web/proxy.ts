@@ -1,3 +1,4 @@
+import { routeStatusDomain } from './lib/status-domain-routing';
 /**
  * Next.js 16 proxy — route-level authentication guard.
  *
@@ -22,7 +23,20 @@ function isPublicPath(pathname: string): boolean {
   );
 }
 
-export function proxy(request: NextRequest): NextResponse | undefined {
+export async function proxy(request: NextRequest): Promise<NextResponse | undefined> {
+  const customDomain = await routeStatusDomain(request);
+  if (customDomain) return customDomain;
+  // Bound identity is supplied by the custom-domain resolver only.
+  let forwarded: NextResponse | undefined;
+  if (
+    request.headers.has('x-watchrail-bound-page-id') ||
+    request.headers.has('x-watchrail-bound-domain-id')
+  ) {
+    const headers = new Headers(request.headers);
+    headers.delete('x-watchrail-bound-page-id');
+    headers.delete('x-watchrail-bound-domain-id');
+    forwarded = NextResponse.next({ request: { headers } });
+  }
   const { pathname } = request.nextUrl;
 
   // Let Next.js internals pass through unconditionally.
@@ -34,7 +48,7 @@ export function proxy(request: NextRequest): NextResponse | undefined {
     pathname === '/sitemap.xml' ||
     pathname === '/robots.txt'
   ) {
-    return undefined;
+    return forwarded;
   }
 
   const sessionCookie =
@@ -51,17 +65,10 @@ export function proxy(request: NextRequest): NextResponse | undefined {
     return NextResponse.redirect(url);
   }
 
-  return undefined;
+  return forwarded;
 }
 
 export const config = {
-  matcher: [
-    /*
-     * Match every path except:
-     *  - _next/static, _next/image (Next.js assets)
-     *  - favicon.ico, sitemap.xml, robots.txt
-     *  - the public Watchrail mark used by authentication
-     */
-    '/((?!_next/static|_next/image|favicon.ico|sitemap.xml|robots.txt|watchrail-mark.svg).*)',
-  ],
+  // Include assets and API routes: unknown hosts must never reach the application.
+  matcher: ['/:path*'],
 };

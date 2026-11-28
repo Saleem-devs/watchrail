@@ -15,6 +15,7 @@ import { PublicStatusPageRepository } from './public-status-page-repository.js';
 import { incidents, monitors } from './schema.js';
 import { ScheduledRoundRepository } from './scheduled-round-repository.js';
 import { StatusPageRepository } from './status-page-repository.js';
+import { StatusPageDomainRepository } from './status-page-domain-repository.js';
 import { StatusPageIncidentRepository } from './status-page-incident-repository.js';
 
 const organizationId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -61,6 +62,32 @@ describe('PublicStatusPageRepository', () => {
     await expect(reads.findPublishedBySlug('missing-page')).resolves.toBeNull();
   });
 
+  it('rejects an old host resolution after its slug is reassigned to another published page', async () => {
+    const original = await createPage(true);
+    const domains = new StatusPageDomainRepository(connection.db);
+    const domain = await domains.attach(organizationId, original.id, 'status.customer.com');
+    const check = await domains.claimCheck(organizationId, original.id);
+    await domains.recordCheck(check!, true, true, null);
+    const binding = (await domains.resolve(domain.hostname))!;
+    expect(binding.pageId).toBe(original.id);
+    const pages = new StatusPageRepository(connection.db);
+    await pages.updateSettings(organizationId, original.id, {
+      slug: 'renamed-status',
+      name: 'Original',
+    });
+    const replacement = await createPage(true);
+    const reads = new PublicStatusPageRepository(connection.db);
+    await expect(reads.findPublishedSnapshot(binding.slug, binding.pageId)).resolves.toBeNull();
+    await expect(reads.findPublishedSnapshot(binding.slug, replacement.id)).resolves.toMatchObject({
+      pageId: replacement.id,
+      data: { name: 'Acme Status' },
+    });
+    const current = (await domains.resolve(domain.hostname))!;
+    await expect(reads.findPublishedSnapshot(current.slug, current.pageId)).resolves.toMatchObject({
+      pageId: original.id,
+      data: { name: 'Original' },
+    });
+  });
   it('projects confirmed incident truth, impairment precedence, recovery, and safe fields', async () => {
     const configured = await createPage(true);
     const reads = new PublicStatusPageRepository(connection.db);

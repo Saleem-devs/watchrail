@@ -11,7 +11,7 @@ export interface HttpTransportResponse {
   location: string | null;
   headers: readonly HttpResponseHeader[];
   tlsCertificate?: TlsCertificateEvidenceV1;
-  captureEncodedBody(limitBytes: number): Promise<Uint8Array>;
+  captureEncodedBody(limitBytes: number, mode?: 'complete' | 'prefix'): Promise<Uint8Array>;
   discardBody(): Promise<void>;
 }
 
@@ -120,7 +120,7 @@ export class UndiciPinnedHttpTransport implements PinnedHttpTransport {
         location: headerValue(response.headers.location),
         headers: normalizeResponseHeaders(response.headers),
         ...(tlsCertificate === undefined ? {} : { tlsCertificate }),
-        captureEncodedBody(limitBytes) {
+        captureEncodedBody(limitBytes, mode = 'complete') {
           return consume(async () => {
             const chunks: Uint8Array[] = [];
             let length = 0;
@@ -136,6 +136,12 @@ export class UndiciPinnedHttpTransport implements PinnedHttpTransport {
               if (next.done === true) break;
               const chunk = next.value;
               const bytes = bodyChunk(chunk);
+              if (mode === 'prefix' && bytes.byteLength >= limitBytes - length) {
+                chunks.push(bytes.subarray(0, limitBytes - length));
+                response.body.on('error', () => undefined);
+                response.body.destroy();
+                return Buffer.concat(chunks, limitBytes);
+              }
               length += bytes.byteLength;
               if (length > limitBytes) {
                 response.body.destroy();

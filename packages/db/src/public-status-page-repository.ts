@@ -32,6 +32,13 @@ export class PublicStatusPageRepository {
   constructor(private readonly db: WatchrailDatabase) {}
 
   async findPublishedBySlug(slug: string): Promise<PublicStatusPageProjectionV1 | null> {
+    return (await this.findPublishedSnapshot(slug))?.data ?? null;
+  }
+
+  async findPublishedSnapshot(
+    slug: string,
+    expectedPageId?: string,
+  ): Promise<{ pageId: string; data: PublicStatusPageProjectionV1 } | null> {
     return this.db.transaction(
       async (tx) => {
         const clock = await tx.execute<{ cutoff: string }>(
@@ -48,7 +55,13 @@ export class PublicStatusPageRepository {
             logoUrl: statusPages.logoUrl,
           })
           .from(statusPages)
-          .where(and(eq(statusPages.slug, slug), eq(statusPages.published, true)))
+          .where(
+            and(
+              eq(statusPages.slug, slug),
+              eq(statusPages.published, true),
+              expectedPageId === undefined ? undefined : eq(statusPages.id, expectedPageId),
+            ),
+          )
           .limit(1);
         if (!page) return null;
 
@@ -303,7 +316,7 @@ export class PublicStatusPageRepository {
           (left, right) => Date.parse(right.startedAt) - Date.parse(left.startedAt),
         );
 
-        return {
+        const data: PublicStatusPageProjectionV1 = {
           contractVersion: 1,
           name: page.name,
           ...(page.logoUrl ? { logoUrl: page.logoUrl } : {}),
@@ -314,6 +327,7 @@ export class PublicStatusPageRepository {
           resolvedIncidents,
           generatedAt: cutoff.toISOString(),
         };
+        return { pageId: page.id, data };
       },
       { isolationLevel: 'repeatable read', accessMode: 'read only' },
     );

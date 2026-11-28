@@ -33,6 +33,7 @@ export class InternalStatusPagesController {
     @Param('slug') slug: string,
     @Headers('x-watchrail-internal-token') token: string | undefined,
     @Res({ passthrough: true }) response: Response,
+    @Headers('x-watchrail-bound-page-id') expectedPageId?: string,
   ) {
     response.setHeader('Cache-Control', PUBLIC_STATUS_PAGE_NO_STORE);
     if (!tokenMatches(token, this.config.publicStatusPageInternalToken)) {
@@ -46,7 +47,8 @@ export class InternalStatusPagesController {
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
-    return { data: await this.pages.find(slug) };
+    const snapshot = await this.pages.findForRender(slug, expectedPageId);
+    return expectedPageId === undefined ? { data: snapshot.data } : snapshot;
   }
 }
 

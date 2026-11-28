@@ -49,7 +49,12 @@ export class StatusPageSubscriptionRepository {
     return result.rows[0]!.count <= maximum;
   }
 
-  async request(slug: string, email: string, keyring: AuthEmailKeyring): Promise<void> {
+  async request(
+    slug: string,
+    email: string,
+    keyring: AuthEmailKeyring,
+    boundPageId?: string,
+  ): Promise<void> {
     const canonical = normalizeSubscriptionEmail(email);
     if (!canonical) throw new Error('Invalid subscription mailbox.');
     // Per-address global limits prevent targeting one mailbox through many pages.
@@ -58,7 +63,13 @@ export class StatusPageSubscriptionRepository {
       const [page] = await tx
         .select()
         .from(statusPages)
-        .where(and(eq(statusPages.slug, slug), eq(statusPages.published, true)))
+        .where(
+          and(
+            eq(statusPages.slug, slug),
+            eq(statusPages.published, true),
+            boundPageId === undefined ? undefined : eq(statusPages.id, boundPageId),
+          ),
+        )
         .for('share');
       if (!page) return;
       const hash = subscriptionTokenHash(canonical);
