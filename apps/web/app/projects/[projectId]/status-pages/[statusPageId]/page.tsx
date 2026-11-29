@@ -6,5 +6,12 @@ export default async function ProjectStatusPageRoute({
   params: Promise<{ projectId: string; statusPageId: string }>;
 }) {
   const { projectId, statusPageId } = await params;
-  return <StatusPageManagement projectId={projectId} statusPageId={statusPageId} />;
+  const primary = process.env.FRONTEND_URL?.split(',')[0]?.trim() || 'http://localhost:3010';
+  return (
+    <StatusPageManagement
+      projectId={projectId}
+      statusPageId={statusPageId}
+      publicOrigin={new URL(primary).origin}
+    />
+  );
 }

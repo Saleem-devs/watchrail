@@ -39,6 +39,16 @@ describe('custom status host routing', () => {
     expect(response?.headers.get('x-watchrail-domain-proof')).toBeNull();
     expect(response?.headers.get('cache-control')).toBe('no-store');
   });
+  it('rewrites the short badge URL to the bound page with its immutable identity', async () => {
+    const result = await routeStatusDomain(req('/badge.svg'));
+    expect(result?.headers.get('x-middleware-rewrite')).toBe(
+      'https://status.customer.com/status/customer-one/badge.svg',
+    );
+    expect(result?.headers.get('x-middleware-request-x-watchrail-bound-page-id')).toBe(
+      binding.pageId,
+    );
+    expect(result?.headers.get('cache-control')).toBe('no-store');
+  });
   it.each([
     '/settings',
     '/sign-in',
@@ -46,12 +56,14 @@ describe('custom status host routing', () => {
     '/api/internal/status-domains/eligible',
     '/status/customer-two',
     '/status/customer-two/incidents',
+    '/status/customer-two/badge.svg',
   ])('denies %s on customer hosts', async (path) => {
     expect((await routeStatusDomain(req(path)))?.status).toBe(404);
   });
   it.each([
     '/status/customer-one/incidents',
     '/status/customer-one/subscribe',
+    '/status/customer-one/badge.svg',
     '/status/subscriptions/manage',
     '/_next/static/test.js',
     '/api/public/status-subscriptions',

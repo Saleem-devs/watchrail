@@ -8,6 +8,7 @@ import { PageHeader } from '../../components/ui/page-header';
 import { apiErrorMessage, loadStatusPage, loadStatusPageMonitors } from './status-page-api';
 import { publicMonitorState } from './status-page-status';
 import type { StatusPageApiError, StatusPageMonitor, WorkspaceStatusPage } from './types';
+import { StatusPageBadgeEmbed } from './status-page-badge-embed';
 import { StatusPageDomainPanel } from './status-page-domain-panel';
 import { StatusPageIncidentsPanel } from './status-page-incidents-panel';
 
@@ -19,8 +20,10 @@ const dateFormatter = new Intl.DateTimeFormat(undefined, {
 export function StatusPageManagement({
   statusPageId,
   projectId,
+  publicOrigin,
 }: {
   statusPageId: string;
+  publicOrigin: string;
   projectId?: string | undefined;
 }) {
   const projectBase = projectId ? `/projects/${projectId}` : '';
@@ -226,6 +229,13 @@ export function StatusPageManagement({
                 <Detail label="Components" value={String(page.components.length)} />
                 <Detail label="Updated" value={dateFormatter.format(new Date(page.updatedAt))} />
               </dl>
+              {page.published ? (
+                <StatusPageBadgeEmbed
+                  key={page.slug}
+                  slug={page.slug}
+                  publicOrigin={publicOrigin}
+                />
+              ) : null}
             </aside>
 
             <StatusPageDomainPanel pageId={page.id} published={page.published} />

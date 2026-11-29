@@ -50,3 +50,9 @@ The optional self-hosted custom-domain setup uses verified customer subdomains a
 Apply migration `0069` before starting the updated API. In **Status pages**, create or edit a page and open its **Appearance** section. **System** follows each visitor’s device preference and is the default for existing and new pages. **Light** and **Dark** set a fixed theme for that page’s overview, incident history, incident details, and subscription form.
 
 Set **Favicon URL** to a publicly accessible HTTPS image. To host an icon with Watchrail, include the image directly in `apps/web/public/status-favicons/` when deploying the web app and enter its path, for example `/status-favicons/icon.png`. Visitors fetch it from the primary `FRONTEND_URL` even on a custom domain. The shipped `/billflow-logo.png` and `/watchrail-mark.svg` paths also work. An empty field or a previously saved unsupported path uses the Watchrail tab icon. The header logo is configured separately.
+
+## Embeddable status badges
+
+Open a published status page in the dashboard and select **Copy Markdown**. Paste the snippet into a README or documentation page. The badge links to the public status page and shows its overall status, including maintenance, outages, and unavailable monitoring evidence.
+
+The image URL is `/status/<slug>/badge.svg` on the shared frontend, or `/badge.svg` on that page’s verified, routed custom hostname. Each request reads the published page. Unpublishing the page makes subsequent badge requests return HTTP 404. Watchrail sends `Cache-Control: no-store`; how often an external site requests the image depends on its image proxy and the viewer’s browser.

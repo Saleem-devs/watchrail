@@ -5,20 +5,13 @@ import type {
 } from '@watchrail/domain';
 import Link from 'next/link';
 import { CircleAlert, CircleCheck } from 'lucide-react';
+import { publicStatusAppearance } from '../../../lib/public-status-appearance';
 import { StatusHistory } from './status-history';
 import { StatusPageFooter, StatusPageHeader } from './status-page-chrome';
 
-const labels: Record<PublicStatusState, string> = {
-  OPERATIONAL: 'Operational',
-  PARTIAL_OUTAGE: 'Partial outage',
-  MAJOR_OUTAGE: 'Major outage',
-  MAINTENANCE: 'Maintenance',
-  MONITORING_IMPAIRED: 'Status unavailable',
-};
-
 export function publicStatusLabel(status: PublicStatusState): string {
   if (status === 'OPERATIONAL') return 'All systems operational';
-  return labels[status];
+  return publicStatusAppearance[status]?.label ?? publicStatusAppearance.MONITORING_IMPAIRED.label;
 }
 
 function statusHeadline(status: PublicStatusState): string {
