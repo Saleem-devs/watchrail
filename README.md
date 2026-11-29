@@ -44,3 +44,9 @@ the status page is deleted; automated retention and subscriber administration ar
 ### Status-page custom domains
 
 The optional self-hosted custom-domain setup uses verified customer subdomains and Caddy HTTPS behind the existing ingress proxy. See [deployment, eligibility, renewal and acceptance instructions](deploy/status-domains/README.md). Public production acceptance requires configured DNS and a reviewed proxy cutover.
+
+### Status-page appearance
+
+Apply migration `0069` before starting the updated API. In **Status pages**, create or edit a page and open its **Appearance** section. **System** follows each visitor’s device preference and is the default for existing and new pages. **Light** and **Dark** set a fixed theme for that page’s overview, incident history, incident details, and subscription form.
+
+Set **Favicon URL** to a publicly accessible HTTPS image, or use a root-relative asset path served publicly by the Watchrail frontend. Paths resolve against `FRONTEND_URL` even when visitors use a custom domain. Clearing the field restores the Watchrail tab icon. The header logo is configured separately.

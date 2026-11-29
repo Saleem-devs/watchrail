@@ -6,6 +6,8 @@ export function presentStatusPage(page: StatusPageRecord) {
     ...(page.projectId ? { projectId: page.projectId } : {}),
     name: page.name,
     logoUrl: page.logoUrl ?? null,
+    faviconUrl: page.faviconUrl,
+    theme: page.theme,
     slug: page.slug,
     published: page.published,
     components: page.components,

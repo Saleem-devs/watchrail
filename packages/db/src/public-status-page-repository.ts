@@ -53,6 +53,8 @@ export class PublicStatusPageRepository {
             name: statusPages.name,
             slug: statusPages.slug,
             logoUrl: statusPages.logoUrl,
+            faviconUrl: statusPages.faviconUrl,
+            theme: statusPages.theme,
           })
           .from(statusPages)
           .where(
@@ -320,6 +322,8 @@ export class PublicStatusPageRepository {
           contractVersion: 1,
           name: page.name,
           ...(page.logoUrl ? { logoUrl: page.logoUrl } : {}),
+          ...(page.faviconUrl ? { faviconUrl: page.faviconUrl } : {}),
+          theme: page.theme,
           slug: page.slug,
           status: derivePublicPageStatus(components.map(({ status }) => status)),
           components,

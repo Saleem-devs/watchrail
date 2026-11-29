@@ -17,6 +17,22 @@ export type PublicStatusState = (typeof PUBLIC_STATUS_STATES)[number];
 export const AGGREGATE_HEALTH_STATES = ['UP', 'DEGRADED', 'DOWN', 'UNKNOWN'] as const;
 export type AggregateHealthState = (typeof AGGREGATE_HEALTH_STATES)[number];
 
+export const STATUS_PAGE_THEMES = ['system', 'light', 'dark'] as const;
+export type StatusPageTheme = (typeof STATUS_PAGE_THEMES)[number];
+
+/** Favicons are loaded by visitors' browsers with root-relative paths pointing to the Watchrail web origin. */
+export function isStatusPageFaviconUrl(value: string): boolean {
+  if (value.length > 2048 || /[\\\s\p{Cc}]/u.test(value)) return false;
+  if (value.startsWith('/')) return !value.startsWith('//');
+  if (!/^https:\/\/[^/]/iu.test(value)) return false;
+  try {
+    const url = new URL(value);
+    return url.username === '' && url.password === '';
+  } catch {
+    return false;
+  }
+}
+
 export const STATUS_PAGE_LIMITS = {
   minimumSlugLength: 3,
   maximumSlugLength: 63,
@@ -109,6 +125,9 @@ export interface PublicStatusPageProjectionV1 {
   name: string;
   /** Customer-owned organization mark. Omitted when no logo is configured. */
   logoUrl?: string;
+  faviconUrl?: string;
+  /** Earlier V1 responses without a theme follow the system color scheme. */
+  theme?: StatusPageTheme;
   slug: string;
   status: PublicStatusState;
   components: PublicStatusPageComponentV1[];

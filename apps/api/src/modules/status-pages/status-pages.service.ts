@@ -46,6 +46,8 @@ export class StatusPagesService {
       this.pages.create(context.organizationId, {
         name: input.name,
         ...(input.logoUrl === undefined ? {} : { logoUrl: input.logoUrl }),
+        faviconUrl: input.faviconUrl,
+        theme: input.theme,
         slug: input.slug,
         projectId,
         components: input.components,

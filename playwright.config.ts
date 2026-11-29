@@ -23,6 +23,7 @@ export default defineConfig({
     {
       command: 'node node_modules/next/dist/bin/next start --port 3000',
       cwd: './apps/web',
+      env: { FRONTEND_URL: 'http://localhost:3000' },
       url: 'http://localhost:3000',
       reuseExistingServer: false,
       timeout: 30_000,

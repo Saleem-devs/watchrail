@@ -63,6 +63,7 @@ import {
   type MaintenanceWindowSchedule,
   STATUS_PAGE_INCIDENT_IMPACTS,
   STATUS_PAGE_INCIDENT_STATES,
+  STATUS_PAGE_THEMES,
 } from '@watchrail/domain';
 
 export const httpMethodEnum = pgEnum('http_method', HTTP_METHODS);
@@ -149,6 +150,7 @@ export const checkResultReasonEnum = pgEnum('check_result_reason', [
 ]);
 
 export const incidentStatusEnum = pgEnum('incident_status', ['OPEN', 'RESOLVED']);
+export const statusPageThemeEnum = pgEnum('status_page_theme', STATUS_PAGE_THEMES);
 export const statusPageIncidentStateEnum = pgEnum(
   'status_page_incident_state',
   STATUS_PAGE_INCIDENT_STATES,
@@ -617,6 +619,8 @@ export const statusPages = pgTable(
     projectId: uuid('project_id').notNull(),
     name: varchar('name', { length: 100 }).notNull(),
     logoUrl: text('logo_url'),
+    faviconUrl: text('favicon_url'),
+    theme: statusPageThemeEnum('theme').notNull().default('system'),
     slug: varchar('slug', { length: 63 }).notNull(),
     published: boolean('published').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

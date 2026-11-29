@@ -456,6 +456,10 @@ describe('database migrations', () => {
     for (let index = verifiedHostIndex + 1; index < migrations.length; index += 1) {
       await applyMigration(migrations, index);
     }
+    const appearance = await connection.db.execute(sql`
+      select theme, favicon_url from status_pages where id = ${installed.status_page_id}
+    `);
+    expect(appearance.rows).toEqual([{ theme: 'system', favicon_url: null }]);
 
     await expect(
       connection.db.execute(sql`

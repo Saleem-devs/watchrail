@@ -26,7 +26,11 @@ export default async function PublicIncidentsPage({ params }: Props) {
   const groups = groupByMonth(incidents);
 
   return (
-    <main data-watchrail-workspace className="min-h-svh w-full bg-rail-canvas text-rail-text">
+    <main
+      data-status-theme={page.theme ?? 'system'}
+      data-watchrail-workspace
+      className="min-h-svh w-full bg-rail-canvas text-rail-text"
+    >
       <div className="mx-auto w-full max-w-[760px] px-4 pb-20 sm:px-6">
         <StatusPageHeader page={page} active="incidents" />
         <section className="py-10 sm:py-12" aria-labelledby="incidents-heading">

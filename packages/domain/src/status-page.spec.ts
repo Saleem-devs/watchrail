@@ -4,12 +4,30 @@ import {
   StatusPageInputError,
   derivePublicComponentStatus,
   derivePublicPageStatus,
+  isStatusPageFaviconUrl,
   parseStatusPage,
   publicStatusPageVisibility,
   resolvedIncidentIsPublic,
 } from './status-page.js';
 
 describe('status-page domain contract', () => {
+  it.each([
+    ['/assets/icon.svg', true],
+    ['https://cdn.example.com/favicon.png?v=2', true],
+    ['HTTP://cdn.example.com/icon.png', false],
+    ['//other.example.org/icon.png', false],
+    ['/\\other.example.org/icon.png', false],
+    ['/icons/\u0000/favicon.ico', false],
+    ['https://user:pass@cdn.example.com/icon.png', false],
+    ['https://', false],
+    ['javascript:alert(1)', false],
+    ['data:image/png;base64,AAA', false],
+    ['favicon.ico', false],
+    ['/' + 'a'.repeat(2048), false],
+  ] as const)('validates the favicon URL %j as %s', (input, expected) => {
+    expect(isStatusPageFaviconUrl(input)).toBe(expected);
+  });
+
   it.each([
     ['ENABLED', 'UP', 'OPERATIONAL'],
     ['ENABLED', 'DEGRADED', 'PARTIAL_OUTAGE'],

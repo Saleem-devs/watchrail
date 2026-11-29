@@ -484,6 +484,13 @@
       "when": 1795905486231,
       "tag": "0068_verified_status_domain_ownership",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1795908787026,
+      "tag": "0069_status_page_appearance",
+      "breakpoints": true
     }
   ]
 }
