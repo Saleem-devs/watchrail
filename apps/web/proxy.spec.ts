@@ -41,6 +41,26 @@ describe('Next.js sign-in proxy', () => {
     expect(await proxy(request)).toBeUndefined();
   });
 
+  it.each(['/billflow-logo.png', '/status-favicons/brand.png?v=2'])(
+    'allows anonymous image reads for %s',
+    async (path) => {
+      for (const method of ['GET', 'HEAD']) {
+        expect(
+          await proxy(new NextRequest(`https://watchrail.example.test${path}`, { method })),
+        ).toBeUndefined();
+      }
+    },
+  );
+
+  it.each(['/private/logo.png', '/settings/logo.svg', '/status-favicons/notes.txt'])(
+    'keeps %s behind sign-in',
+    async (path) => {
+      const response = await proxy(new NextRequest(`https://watchrail.example.test${path}`));
+      expect(response?.status).toBe(307);
+      expect(response?.headers.get('location')).toContain('/sign-in?next=');
+    },
+  );
+
   it('serves the public home page without a session cookie', async () => {
     expect(await proxy(new NextRequest('https://watchrail.example.test/'))).toBeUndefined();
   });

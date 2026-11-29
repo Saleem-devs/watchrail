@@ -25,7 +25,7 @@ describe('public status page', () => {
   it('uses the bound projection for the favicon and browser chrome on every page-scoped route', async () => {
     const page = projection('OPERATIONAL');
     page.theme = 'dark';
-    page.faviconUrl = '/status-assets/acme.png';
+    page.faviconUrl = '/status-favicons/acme.png';
     page.activeIncidents = [
       {
         id: 'incident',
@@ -39,7 +39,7 @@ describe('public status page', () => {
     vi.mocked(loadPublicStatusPage).mockResolvedValue(page);
     const props = { params: Promise.resolve({ slug: page.slug, incidentId: 'incident' }) };
     expect(await generateMetadata(props)).toEqual({
-      icons: { icon: 'https://app.watchrail.test/status-assets/acme.png' },
+      icons: { icon: 'https://app.watchrail.test/status-favicons/acme.png' },
     });
     expect(await generateViewport(props)).toEqual({ colorScheme: 'dark', themeColor: '#121212' });
     const overview = render(<StatusPageView page={page} domainProof="bound-proof" />);
@@ -58,7 +58,12 @@ describe('public status page', () => {
     const page = projection('OPERATIONAL');
     const props = { params: Promise.resolve({ slug: page.slug }) };
     vi.mocked(loadPublicStatusPage).mockResolvedValue(page);
-    for (const icon of [undefined, '//untrusted.example/icon', 'javascript:void(0)']) {
+    for (const icon of [
+      undefined,
+      '/private/icon.png',
+      '//untrusted.example/icon',
+      'javascript:void(0)',
+    ]) {
       if (icon) page.faviconUrl = icon;
       else delete page.faviconUrl;
       expect(await generateMetadata(props)).toEqual({ icons: { icon: '/watchrail-mark.svg' } });

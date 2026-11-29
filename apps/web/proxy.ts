@@ -1,3 +1,4 @@
+import { isStatusPageFaviconPath } from '@watchrail/domain';
 import { routeStatusDomain } from './lib/status-domain-routing';
 /**
  * Next.js 16 proxy — route-level authentication guard.
@@ -39,7 +40,14 @@ export async function proxy(request: NextRequest): Promise<NextResponse | undefi
   }
   const { pathname } = request.nextUrl;
 
-  // Let Next.js internals pass through unconditionally.
+  if (
+    (request.method === 'GET' || request.method === 'HEAD') &&
+    isStatusPageFaviconPath(pathname)
+  ) {
+    return forwarded;
+  }
+
+  // Let Next.js internals and existing public assets pass through.
   if (
     pathname.startsWith('/_next/') ||
     pathname.startsWith('/api/') ||

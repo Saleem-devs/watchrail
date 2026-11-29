@@ -4,6 +4,7 @@ import {
   StatusPageInputError,
   derivePublicComponentStatus,
   derivePublicPageStatus,
+  isStatusPageFaviconPath,
   isStatusPageFaviconUrl,
   parseStatusPage,
   publicStatusPageVisibility,
@@ -12,7 +13,16 @@ import {
 
 describe('status-page domain contract', () => {
   it.each([
-    ['/assets/icon.svg', true],
+    ['/billflow-logo.png', true],
+    ['/watchrail-mark.svg?v=2', true],
+    ['/status-favicons/Acme.v2-icon.PNG?v=2#mark', true],
+    ['/assets/icon.svg', false],
+    ['/status-favicons/', false],
+    ['/status-favicons/icon.html', false],
+    ['/status-favicons/nested/icon.png', false],
+    ['/status-favicons/../billflow-logo.png', false],
+    ['/status-favicons/%2e%2e/billflow-logo.png', false],
+    ['/status-favicons/team%2Ficon.png', false],
     ['https://cdn.example.com/favicon.png?v=2', true],
     ['HTTP://cdn.example.com/icon.png', false],
     ['//other.example.org/icon.png', false],
@@ -26,6 +36,13 @@ describe('status-page domain contract', () => {
     ['/' + 'a'.repeat(2048), false],
   ] as const)('validates the favicon URL %j as %s', (input, expected) => {
     expect(isStatusPageFaviconUrl(input)).toBe(expected);
+  });
+
+  it('matches public request paths independently of URL query strings', () => {
+    expect(isStatusPageFaviconPath('/status-favicons/logo_v1.ico')).toBe(true);
+    expect(isStatusPageFaviconPath('/status-favicons/logo_v1.ico?v=1')).toBe(false);
+    expect(isStatusPageFaviconPath('/status-favicons/logo_v1.ico/more')).toBe(false);
+    expect(isStatusPageFaviconPath('/dashboard/logo_v1.ico')).toBe(false);
   });
 
   it.each([

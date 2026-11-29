@@ -164,7 +164,11 @@ export function StatusPageForm({
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     setError(undefined);
-    const favicon = faviconUrl.trim() || null;
+    // Omit unchanged icons from PATCH, including legacy paths that now use the fallback.
+    const favicon =
+      mode === 'edit' && faviconUrl === (page?.faviconUrl ?? '')
+        ? undefined
+        : faviconUrl.trim() || null;
     if (favicon && !isStatusPageFaviconUrl(favicon)) {
       setFaviconInvalid(true);
       faviconInput.current?.focus();
@@ -391,11 +395,12 @@ export function StatusPageForm({
                         role="alert"
                         className="m-0 text-xs text-rail-danger"
                       >
-                        Enter an HTTPS URL without credentials or a path such as /favicon.png.
+                        Enter an HTTPS URL without credentials or a path such as
+                        /status-favicons/icon.png.
                       </p>
                     ) : (
                       <p id="status-page-favicon-help" className="m-0 text-xs text-rail-muted">
-                        Optional browser tab icon. Use an HTTPS URL or a path such as /favicon.png.
+                        Use a public HTTPS image or a file such as /status-favicons/icon.png.
                       </p>
                     )}
                   </div>

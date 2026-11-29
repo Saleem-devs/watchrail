@@ -22,7 +22,8 @@ const appearanceFields = {
   faviconUrl: z
     .string()
     .refine(isStatusPageFaviconUrl, {
-      message: 'faviconUrl must be an HTTPS URL without credentials or a root-relative path.',
+      message:
+        'Use an HTTPS image URL without credentials, an image in /status-favicons/, /billflow-logo.png, or /watchrail-mark.svg.',
     })
     .nullable()
     .optional(),

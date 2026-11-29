@@ -31,7 +31,9 @@ describe('status-page appearance settings', () => {
 
     expect(await screen.findByRole('radio', { name: 'System' })).toBeChecked();
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Service status' } });
-    fireEvent.change(screen.getByLabelText('Favicon URL'), { target: { value: '/brand/tab.png' } });
+    fireEvent.change(screen.getByLabelText('Favicon URL'), {
+      target: { value: '/status-favicons/tab.png' },
+    });
     fireEvent.click(screen.getByRole('radio', { name: 'Light' }));
     expect(screen.getByText('Service status').closest('[data-status-theme]')).toHaveAttribute(
       'data-status-theme',
@@ -49,7 +51,7 @@ describe('status-page appearance settings', () => {
       name: 'Service status',
       slug: 'service-status',
       logoUrl: null,
-      faviconUrl: '/brand/tab.png',
+      faviconUrl: '/status-favicons/tab.png',
       theme: 'light',
       published: false,
       components: [],
@@ -91,6 +93,26 @@ describe('status-page appearance settings', () => {
     });
   });
 
+  it('can update the theme while an unchanged legacy favicon uses the public fallback', async () => {
+    const page = { ...legacyPage, faviconUrl: '/brand/old.png' };
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ data: [] }))
+      .mockImplementation(() => Promise.resolve(Response.json({ data: page })));
+    vi.stubGlobal('fetch', fetcher);
+    render(<StatusPageForm mode="edit" statusPageId={page.id} />);
+
+    expect(await screen.findByLabelText('Favicon URL')).toHaveValue(page.faviconUrl);
+    fireEvent.click(screen.getByRole('radio', { name: 'Light' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/status-pages/page-1'));
+    const [, options] = fetcher.mock.calls[2]!;
+    const settings = JSON.parse(options?.body as string);
+    expect(settings.theme).toBe('light');
+    expect(settings).not.toHaveProperty('faviconUrl');
+  });
+
   it('defaults older pages to System and keeps edits available when validation or saving fails', async () => {
     const fetcher = vi
       .fn<typeof fetch>()
@@ -104,7 +126,7 @@ describe('status-page appearance settings', () => {
     expect(await screen.findByRole('radio', { name: 'System' })).toBeChecked();
     const icon = screen.getByLabelText('Favicon URL');
     const save = screen.getByRole('button', { name: 'Save changes' });
-    fireEvent.change(icon, { target: { value: 'data:text/plain,icon' } });
+    fireEvent.change(icon, { target: { value: '/private/icon.png' } });
     fireEvent.click(save);
     expect(await screen.findByRole('alert')).toHaveTextContent('Enter an HTTPS URL');
     expect(icon).toHaveFocus();

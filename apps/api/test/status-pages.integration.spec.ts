@@ -148,6 +148,8 @@ describe('status page settings API', () => {
       { theme: null },
       { faviconUrl: 'http://cdn.example.com/icon' },
       { faviconUrl: '//invalid.example/icon' },
+      { faviconUrl: '/assets/icon.png' },
+      { faviconUrl: '/status-favicons/nested/icon.png' },
     ]) {
       await request(server)
         .patch(settingsPath)
@@ -166,6 +168,17 @@ describe('status page settings API', () => {
       .set('If-None-Match', before.headers.etag!)
       .expect(200);
     expect(themed.body.data).toMatchObject({ ...appearance, theme: 'dark' });
+    const localIcon = '/status-favicons/acme.png?v=2';
+    await request(server)
+      .patch(settingsPath)
+      .send({ ...renamed, faviconUrl: localIcon })
+      .expect(200);
+    const branded = await request(server)
+      .get(publicPath)
+      .set('If-None-Match', themed.headers.etag!)
+      .expect(200);
+    expect(branded.body.data.faviconUrl).toBe(localIcon);
+
     const cleared = await request(server)
       .patch(settingsPath)
       .send({ ...renamed, faviconUrl: null })
@@ -177,7 +190,7 @@ describe('status page settings API', () => {
     });
     const after = await request(server)
       .get(publicPath)
-      .set('If-None-Match', themed.headers.etag!)
+      .set('If-None-Match', branded.headers.etag!)
       .expect(200);
     expect(after.body.data).not.toHaveProperty('faviconUrl');
     expect(after.body.data).toMatchObject({ theme: 'dark', logoUrl: appearance.logoUrl });

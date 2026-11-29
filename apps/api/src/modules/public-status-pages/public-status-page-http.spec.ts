@@ -32,7 +32,7 @@ describe('public status page HTTP policy', () => {
 
   it.each([
     { theme: 'light' as const },
-    { faviconUrl: '/custom-icon.png' },
+    { faviconUrl: '/status-favicons/custom-icon.png' },
     { logoUrl: '/custom-logo.svg' },
   ])('invalidates the ETag for an appearance-only edit %j', (appearance) => {
     const page = projection();

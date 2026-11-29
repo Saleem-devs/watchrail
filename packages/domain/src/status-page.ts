@@ -20,10 +20,23 @@ export type AggregateHealthState = (typeof AGGREGATE_HEALTH_STATES)[number];
 export const STATUS_PAGE_THEMES = ['system', 'light', 'dark'] as const;
 export type StatusPageTheme = (typeof STATUS_PAGE_THEMES)[number];
 
-/** Favicons are loaded by visitors' browsers with root-relative paths pointing to the Watchrail web origin. */
+const statusFaviconDirectory = '/status-favicons/';
+
+/** Matches image paths served anonymously by the primary frontend. */
+export function isStatusPageFaviconPath(pathname: string): boolean {
+  if (pathname === '/watchrail-mark.svg' || pathname === '/billflow-logo.png') return true;
+  if (!pathname.startsWith(statusFaviconDirectory)) return false;
+  const filename = pathname.slice(statusFaviconDirectory.length);
+  return /^[a-z0-9][a-z0-9._-]*\.(?:avif|gif|ico|jpe?g|png|svg|webp)$/i.test(filename);
+}
+
+/** Root-relative favicons resolve against the Watchrail web origin, including on custom domains. */
 export function isStatusPageFaviconUrl(value: string): boolean {
   if (value.length > 2048 || /[\\\s\p{Cc}]/u.test(value)) return false;
-  if (value.startsWith('/')) return !value.startsWith('//');
+  if (value.startsWith('/')) {
+    const suffix = value.search(/[?#]/u);
+    return isStatusPageFaviconPath(suffix === -1 ? value : value.slice(0, suffix));
+  }
   if (!/^https:\/\/[^/]/iu.test(value)) return false;
   try {
     const url = new URL(value);
