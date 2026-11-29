@@ -38,8 +38,9 @@ export async function routeStatusDomain(request: NextRequest): Promise<NextRespo
   }
   const path = request.nextUrl.pathname;
   const base = `/status/${binding.slug}`;
+  const rewrite = path === '/' || path === '/badge.svg';
   const allowed =
-    path === '/' ||
+    rewrite ||
     path === base ||
     path.startsWith(`${base}/`) ||
     path === '/status/subscriptions/manage' ||
@@ -52,12 +53,12 @@ export async function routeStatusDomain(request: NextRequest): Promise<NextRespo
     path === '/favicon.ico';
   if (!allowed) return denied();
   const url = request.nextUrl.clone();
-  if (path === '/') url.pathname = base;
+  if (rewrite) url.pathname = path === '/' ? base : `${base}${path}`;
   const headers = new Headers(request.headers);
   headers.set('x-watchrail-bound-page-id', binding.pageId);
   headers.set('x-watchrail-bound-domain-id', binding.id);
   const init = { request: { headers } };
-  const result = path === '/' ? NextResponse.rewrite(url, init) : NextResponse.next(init);
+  const result = rewrite ? NextResponse.rewrite(url, init) : NextResponse.next(init);
   result.headers.set('Cache-Control', 'no-store');
   return result;
 }
