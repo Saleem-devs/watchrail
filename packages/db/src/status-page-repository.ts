@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
-import { parseStatusPage, type StatusPage } from '@watchrail/domain';
+import { parseStatusPage, type StatusPage, type StatusPageTheme } from '@watchrail/domain';
 import type { WatchrailDatabase } from './client.js';
 import { monitors, statusPageComponents, statusPages } from './schema.js';
 import { ensureDefaultProject } from './project-repository.js';
@@ -18,6 +18,8 @@ export interface StatusPageRecord extends StatusPage {
   id: string;
   projectId?: string;
   logoUrl?: string | null;
+  faviconUrl: string | null;
+  theme: StatusPageTheme;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -55,6 +57,8 @@ export class StatusPageRepository {
     input: {
       name: string;
       logoUrl?: string | null;
+      faviconUrl?: string | null | undefined;
+      theme?: StatusPageTheme | undefined;
       slug: string;
       published?: boolean;
       projectId?: string;
@@ -78,6 +82,8 @@ export class StatusPageRepository {
             projectId,
             name: candidate.name,
             logoUrl: input.logoUrl ?? null,
+            faviconUrl: input.faviconUrl ?? null,
+            theme: input.theme,
             slug: candidate.slug,
             published: candidate.published,
           })
@@ -127,7 +133,13 @@ export class StatusPageRepository {
   async updateSettings(
     organizationId: string,
     statusPageId: string,
-    input: { name: string; logoUrl?: string | null | undefined; slug: string },
+    input: {
+      name: string;
+      logoUrl?: string | null | undefined;
+      faviconUrl?: string | null | undefined;
+      theme?: StatusPageTheme | undefined;
+      slug: string;
+    },
   ): Promise<StatusPageRecord> {
     try {
       return await this.db.transaction(async (tx) => {
@@ -143,11 +155,16 @@ export class StatusPageRepository {
             position,
           })),
         });
-        const logoUrl = input.logoUrl ?? null;
+        const logoUrl = input.logoUrl === undefined ? current.page.logoUrl : input.logoUrl;
+        const faviconUrl =
+          input.faviconUrl === undefined ? current.page.faviconUrl : input.faviconUrl;
+        const theme = input.theme ?? current.page.theme;
         if (
           candidate.name === current.page.name &&
           candidate.slug === current.page.slug &&
-          logoUrl === current.page.logoUrl
+          logoUrl === current.page.logoUrl &&
+          faviconUrl === current.page.faviconUrl &&
+          theme === current.page.theme
         ) {
           return toRecord(current.page, current.components);
         }
@@ -156,6 +173,8 @@ export class StatusPageRepository {
           .set({
             name: candidate.name,
             logoUrl,
+            faviconUrl,
+            theme,
             slug: candidate.slug,
             updatedAt: sql`clock_timestamp()`,
           })
@@ -386,6 +405,8 @@ function toRecord(
     projectId: page.projectId,
     name: page.name,
     logoUrl: page.logoUrl,
+    faviconUrl: page.faviconUrl,
+    theme: page.theme,
     slug: page.slug,
     published: page.published,
     components,

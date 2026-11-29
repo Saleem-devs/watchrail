@@ -3,8 +3,14 @@ import type { PublicStatusPageProjectionV1 } from '@watchrail/domain';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const refresh = vi.fn();
+vi.mock('../../../lib/public-status-page', () => ({ loadPublicStatusPage: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
 
+import { loadPublicStatusPage } from '../../../lib/public-status-page';
+import { generateMetadata, generateViewport } from './layout';
+import PublicIncidentsPage from './incidents/page';
+import PublicIncidentPage from './incidents/[incidentId]/page';
+import SubscribePage from './subscribe/page';
 import { StatusPageRefresh, STATUS_PAGE_REFRESH_INTERVAL_MS } from './status-page-refresh';
 import { StatusPageView, publicStatusLabel } from './status-page-view';
 
@@ -12,6 +18,82 @@ describe('public status page', () => {
   afterEach(() => {
     vi.useRealTimers();
     refresh.mockReset();
+    vi.mocked(loadPublicStatusPage).mockReset();
+    vi.unstubAllEnvs();
+  });
+
+  it('uses the bound projection for the favicon and browser chrome on every page-scoped route', async () => {
+    const page = projection('OPERATIONAL');
+    page.theme = 'dark';
+    page.faviconUrl = '/status-favicons/acme.png';
+    page.activeIncidents = [
+      {
+        id: 'incident',
+        status: 'OPEN',
+        startedAt: page.generatedAt,
+        openedAt: page.generatedAt,
+        resolvedAt: null,
+      },
+    ];
+    vi.stubEnv('FRONTEND_URL', 'https://app.watchrail.test,https://other.watchrail.test');
+    vi.mocked(loadPublicStatusPage).mockResolvedValue(page);
+    const props = { params: Promise.resolve({ slug: page.slug, incidentId: 'incident' }) };
+    expect(await generateMetadata(props)).toEqual({
+      icons: { icon: 'https://app.watchrail.test/status-favicons/acme.png' },
+    });
+    expect(await generateViewport(props)).toEqual({ colorScheme: 'dark', themeColor: '#121212' });
+    const overview = render(<StatusPageView page={page} domainProof="bound-proof" />);
+    expect(overview.getByRole('main')).toHaveAttribute(
+      'data-watchrail-domain-proof',
+      'bound-proof',
+    );
+    expect(overview.getByRole('main')).toHaveAttribute('data-status-theme', 'dark');
+    for (const route of [PublicIncidentsPage, PublicIncidentPage, SubscribePage]) {
+      overview.rerender(await route(props));
+      expect(overview.getByRole('main')).toHaveAttribute('data-status-theme', 'dark');
+    }
+  });
+
+  it('uses the Watchrail icon when cleared or invalid and accepts an external HTTPS icon', async () => {
+    const page = projection('OPERATIONAL');
+    const props = { params: Promise.resolve({ slug: page.slug }) };
+    vi.mocked(loadPublicStatusPage).mockResolvedValue(page);
+    for (const icon of [
+      undefined,
+      '/private/icon.png',
+      '//untrusted.example/icon',
+      'javascript:void(0)',
+    ]) {
+      if (icon) page.faviconUrl = icon;
+      else delete page.faviconUrl;
+      expect(await generateMetadata(props)).toEqual({ icons: { icon: '/watchrail-mark.svg' } });
+    }
+    page.faviconUrl = 'https://cdn.acme.example/favicon.png';
+    expect(await generateMetadata(props)).toEqual({ icons: { icon: page.faviconUrl } });
+    vi.mocked(loadPublicStatusPage).mockResolvedValue(null);
+    expect(await generateMetadata(props)).toEqual({});
+  });
+
+  it('preserves device preference for existing and System pages and honors explicit Light', async () => {
+    const page = projection('OPERATIONAL');
+    const props = { params: Promise.resolve({ slug: page.slug }) };
+    vi.mocked(loadPublicStatusPage).mockResolvedValue(page);
+    const view = render(<StatusPageView page={page} />);
+    expect(view.getByRole('main')).toHaveAttribute('data-status-theme', 'system');
+    const expectedSystem = {
+      colorScheme: 'light dark',
+      themeColor: [
+        { media: '(prefers-color-scheme: light)', color: '#ffffff' },
+        { media: '(prefers-color-scheme: dark)', color: '#121212' },
+      ],
+    };
+    expect(await generateViewport(props)).toEqual(expectedSystem);
+    page.theme = 'system';
+    expect(await generateViewport(props)).toEqual(expectedSystem);
+    page.theme = 'light';
+    view.rerender(<StatusPageView page={page} />);
+    expect(view.getByRole('main')).toHaveAttribute('data-status-theme', 'light');
+    expect(await generateViewport(props)).toEqual({ colorScheme: 'light', themeColor: '#ffffff' });
   });
 
   it.each([

@@ -1,8 +1,12 @@
+import type { StatusPageTheme } from '@watchrail/domain';
+
 export interface WorkspaceStatusPage {
   id: string;
   projectId?: string;
   name: string;
   logoUrl: string | null;
+  faviconUrl: string | null;
+  theme: StatusPageTheme;
   slug: string;
   published: boolean;
   components: Array<{

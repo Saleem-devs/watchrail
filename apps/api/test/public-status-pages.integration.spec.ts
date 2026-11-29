@@ -164,6 +164,7 @@ describe('public status page API', () => {
     expect(response.body.data).toEqual({
       contractVersion: 1,
       name: 'Acme Status',
+      theme: 'system',
       slug: 'acme-status',
       status: 'MONITORING_IMPAIRED',
       components: [

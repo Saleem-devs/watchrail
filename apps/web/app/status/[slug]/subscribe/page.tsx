@@ -17,6 +17,7 @@ export default async function SubscribePage({ params }: { params: Promise<{ slug
   if (!page) notFound();
   return (
     <main
+      data-status-theme={page.theme ?? 'system'}
       data-watchrail-workspace
       className="mx-auto flex min-h-dvh w-full max-w-lg flex-col justify-center px-6 py-12"
     >

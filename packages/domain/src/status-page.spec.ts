@@ -4,12 +4,47 @@ import {
   StatusPageInputError,
   derivePublicComponentStatus,
   derivePublicPageStatus,
+  isStatusPageFaviconPath,
+  isStatusPageFaviconUrl,
   parseStatusPage,
   publicStatusPageVisibility,
   resolvedIncidentIsPublic,
 } from './status-page.js';
 
 describe('status-page domain contract', () => {
+  it.each([
+    ['/billflow-logo.png', true],
+    ['/watchrail-mark.svg?v=2', true],
+    ['/status-favicons/Acme.v2-icon.PNG?v=2#mark', true],
+    ['/assets/icon.svg', false],
+    ['/status-favicons/', false],
+    ['/status-favicons/icon.html', false],
+    ['/status-favicons/nested/icon.png', false],
+    ['/status-favicons/../billflow-logo.png', false],
+    ['/status-favicons/%2e%2e/billflow-logo.png', false],
+    ['/status-favicons/team%2Ficon.png', false],
+    ['https://cdn.example.com/favicon.png?v=2', true],
+    ['HTTP://cdn.example.com/icon.png', false],
+    ['//other.example.org/icon.png', false],
+    ['/\\other.example.org/icon.png', false],
+    ['/icons/\u0000/favicon.ico', false],
+    ['https://user:pass@cdn.example.com/icon.png', false],
+    ['https://', false],
+    ['javascript:alert(1)', false],
+    ['data:image/png;base64,AAA', false],
+    ['favicon.ico', false],
+    ['/' + 'a'.repeat(2048), false],
+  ] as const)('validates the favicon URL %j as %s', (input, expected) => {
+    expect(isStatusPageFaviconUrl(input)).toBe(expected);
+  });
+
+  it('matches public request paths independently of URL query strings', () => {
+    expect(isStatusPageFaviconPath('/status-favicons/logo_v1.ico')).toBe(true);
+    expect(isStatusPageFaviconPath('/status-favicons/logo_v1.ico?v=1')).toBe(false);
+    expect(isStatusPageFaviconPath('/status-favicons/logo_v1.ico/more')).toBe(false);
+    expect(isStatusPageFaviconPath('/dashboard/logo_v1.ico')).toBe(false);
+  });
+
   it.each([
     ['ENABLED', 'UP', 'OPERATIONAL'],
     ['ENABLED', 'DEGRADED', 'PARTIAL_OUTAGE'],

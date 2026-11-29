@@ -2,7 +2,12 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  STATUS_PAGE_THEMES,
+  isStatusPageFaviconUrl,
+  type StatusPageTheme,
+} from '@watchrail/domain';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { AppShell } from '../../components/app-shell';
 import { actionClassName, Button } from '../../components/ui/button';
@@ -34,6 +39,11 @@ function monitorTarget(monitor: StatusPageMonitor): string {
   return monitor.url;
 }
 
+const themeLabels: Record<StatusPageTheme, string> = {
+  system: 'System',
+  light: 'Light',
+  dark: 'Dark',
+};
 const formId = 'status-page-form';
 
 export function StatusPageForm({
@@ -50,6 +60,10 @@ export function StatusPageForm({
   const [monitors, setMonitors] = useState<StatusPageMonitor[]>([]);
   const [name, setName] = useState('');
   const [logoUrl, setLogoUrl] = useState('');
+  const [faviconUrl, setFaviconUrl] = useState('');
+  const [theme, setTheme] = useState<StatusPageTheme>('system');
+  const [faviconInvalid, setFaviconInvalid] = useState(false);
+  const faviconInput = useRef<HTMLInputElement>(null);
   const [slug, setSlug] = useState('');
   const [slugEdited, setSlugEdited] = useState(false);
   const [components, setComponents] = useState<StatusPageComponentDraft[]>([]);
@@ -71,6 +85,8 @@ export function StatusPageForm({
         setPage(loadedPage);
         setName(loadedPage.name);
         setLogoUrl(loadedPage.logoUrl ?? '');
+        setFaviconUrl(loadedPage.faviconUrl ?? '');
+        setTheme(loadedPage.theme ?? 'system');
         setSlug(loadedPage.slug);
         setSlugEdited(true);
         setComponents(
@@ -147,8 +163,19 @@ export function StatusPageForm({
 
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
-    setSubmitting(true);
     setError(undefined);
+    // Omit unchanged icons from PATCH, including legacy paths that now use the fallback.
+    const favicon =
+      mode === 'edit' && faviconUrl === (page?.faviconUrl ?? '')
+        ? undefined
+        : faviconUrl.trim() || null;
+    if (favicon && !isStatusPageFaviconUrl(favicon)) {
+      setFaviconInvalid(true);
+      faviconInput.current?.focus();
+      return;
+    }
+    setSubmitting(true);
+    const settings = { name, slug, logoUrl: logoUrl.trim() || null, faviconUrl: favicon, theme };
     const payloadComponents = components.map((component, position) => ({
       ...component,
       groupName: component.groupName.trim() || null,
@@ -163,9 +190,7 @@ export function StatusPageForm({
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
             body: JSON.stringify({
-              name,
-              logoUrl: logoUrl.trim() || null,
-              slug,
+              ...settings,
               published: false,
               components: payloadComponents,
             }),
@@ -181,7 +206,7 @@ export function StatusPageForm({
         const settingsResponse = await fetch(`/api/status-pages/${statusPageId}/settings`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify({ name, logoUrl: logoUrl.trim() || null, slug }),
+          body: JSON.stringify(settings),
         });
         const settingsBody = (await settingsResponse.json()) as {
           data?: WorkspaceStatusPage;
@@ -306,20 +331,107 @@ export function StatusPageForm({
                 <p id="status-page-url-preview" className="mt-3 mb-0 text-xs text-rail-muted">
                   Public URL: /status/{slug || 'service-status'}
                 </p>
-                <label className="mt-4 grid gap-2 text-sm font-medium text-rail-text">
-                  Brand logo URL
-                  <Input
-                    name="logoUrl"
-                    type="url"
-                    maxLength={2048}
-                    value={logoUrl}
-                    onChange={(event) => setLogoUrl(event.target.value)}
-                    aria-describedby="status-page-logo-help"
-                  />
-                  <span id="status-page-logo-help" className="text-xs font-normal text-rail-muted">
-                    Optional. Use a square SVG or PNG hosted on your domain.
-                  </span>
-                </label>
+              </section>
+
+              <section
+                className="border-t border-rail-border p-5 sm:p-6"
+                aria-labelledby="page-appearance"
+              >
+                <h2 id="page-appearance" className="m-0 text-base font-medium text-rail-text">
+                  Appearance
+                </h2>
+                <div className="mt-5 grid items-start gap-4 sm:grid-cols-2">
+                  <div className="grid gap-2">
+                    <label
+                      htmlFor="status-page-logo"
+                      className="text-sm font-medium text-rail-text"
+                    >
+                      Brand logo URL
+                    </label>
+                    <Input
+                      id="status-page-logo"
+                      name="logoUrl"
+                      type={logoUrl.startsWith('/') ? 'text' : 'url'}
+                      inputMode="url"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      maxLength={2048}
+                      value={logoUrl}
+                      onChange={(event) => setLogoUrl(event.target.value)}
+                      aria-describedby="status-page-logo-help"
+                    />
+                    <p id="status-page-logo-help" className="m-0 text-xs text-rail-muted">
+                      Optional. Appears next to the page name.
+                    </p>
+                  </div>
+                  <div className="grid gap-2">
+                    <label
+                      htmlFor="status-page-favicon"
+                      className="text-sm font-medium text-rail-text"
+                    >
+                      Favicon URL
+                    </label>
+                    <Input
+                      id="status-page-favicon"
+                      name="faviconUrl"
+                      ref={faviconInput}
+                      inputMode="url"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      maxLength={2048}
+                      value={faviconUrl}
+                      onChange={(event) => {
+                        setFaviconUrl(event.target.value);
+                        setFaviconInvalid(false);
+                      }}
+                      aria-invalid={faviconInvalid || undefined}
+                      aria-describedby={
+                        faviconInvalid ? 'status-page-favicon-error' : 'status-page-favicon-help'
+                      }
+                    />
+                    {faviconInvalid ? (
+                      <p
+                        id="status-page-favicon-error"
+                        role="alert"
+                        className="m-0 text-xs text-rail-danger"
+                      >
+                        Enter an HTTPS URL without credentials or a path such as
+                        /status-favicons/icon.png.
+                      </p>
+                    ) : (
+                      <p id="status-page-favicon-help" className="m-0 text-xs text-rail-muted">
+                        Use a public HTTPS image or a file such as /status-favicons/icon.png.
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <fieldset
+                  className="m-0 mt-5 min-w-0 border-0 p-0"
+                  aria-describedby="status-page-theme-help"
+                >
+                  <legend className="p-0 text-sm font-medium text-rail-text">Theme</legend>
+                  <p id="status-page-theme-help" className="mt-1 mb-3 text-xs text-rail-muted">
+                    System follows each visitor’s device preference.
+                  </p>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    {STATUS_PAGE_THEMES.map((value) => (
+                      <label
+                        key={value}
+                        className="flex min-h-10 cursor-pointer items-center gap-2.5 rounded-rail-control border border-rail-border bg-rail-input px-3 py-2 text-sm text-rail-text has-[:checked]:border-rail-selected-border has-[:checked]:bg-rail-selected"
+                      >
+                        <Input
+                          type="radio"
+                          name="theme"
+                          value={value}
+                          checked={theme === value}
+                          onChange={() => setTheme(value)}
+                          className="m-0 size-4 accent-rail-accent"
+                        />
+                        {themeLabels[value]}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
               </section>
 
               <section
@@ -443,7 +555,7 @@ export function StatusPageForm({
                   A draft summary of the services customers will see.
                 </p>
               </div>
-              <div className="p-5">
+              <div data-status-theme={theme} className="rounded-b-rail-panel bg-rail-surface p-5">
                 <p className="m-0 text-sm font-medium text-rail-text">
                   {name || 'Untitled status page'}
                 </p>

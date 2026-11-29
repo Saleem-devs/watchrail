@@ -40,6 +40,7 @@ export function StatusPageView({
   return (
     <main
       data-watchrail-domain-proof={domainProof}
+      data-status-theme={page.theme ?? 'system'}
       data-watchrail-workspace
       className="min-h-svh w-full bg-rail-canvas text-rail-text"
     >

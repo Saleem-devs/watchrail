@@ -12,6 +12,9 @@ export function createPublicStatusPageEtag(page: PublicStatusPageProjectionV1): 
   const stableProjection = {
     contractVersion: page.contractVersion,
     name: page.name,
+    logoUrl: page.logoUrl,
+    faviconUrl: page.faviconUrl,
+    theme: page.theme,
     slug: page.slug,
     status: page.status,
     components: page.components,

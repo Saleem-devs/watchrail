@@ -85,6 +85,8 @@ describe('status page settings API', () => {
       name: 'Acme Status',
       slug: 'acme',
       published: false,
+      theme: 'system',
+      faviconUrl: null,
       components: [{ displayName: 'API', monitorId: api.id, position: 0 }],
     });
     expect(created).not.toHaveProperty('organizationId');
@@ -117,6 +119,82 @@ describe('status page settings API', () => {
         .expect(200)
     ).body.data;
     expect(published).toMatchObject({ published: true, components: [] });
+  });
+
+  it('persists appearance, preserves omitted settings, and revalidates published appearance changes', async () => {
+    const server = app.getHttpServer();
+    const settings = { name: 'Design Status', slug: 'design-status' };
+    const appearance = {
+      theme: 'light',
+      faviconUrl: 'https://cdn.example.com/icon.png',
+      logoUrl: '/logo.svg',
+    };
+    const created = (
+      await request(server)
+        .post('/api/status-pages')
+        .query({ projectId })
+        .send({ ...settings, ...appearance, components: [], published: true })
+        .expect(201)
+    ).body.data;
+    expect(created).toMatchObject(appearance);
+    const settingsPath = '/api/status-pages/' + created.id + '/settings';
+    const publicPath = '/api/public/status-pages/' + settings.slug;
+    const renamed = { ...settings, name: 'Design Services' };
+    const update = await request(server).patch(settingsPath).send(renamed).expect(200);
+    expect(update.body.data).toMatchObject({ ...renamed, ...appearance });
+
+    for (const invalid of [
+      { theme: 'auto' },
+      { theme: null },
+      { faviconUrl: 'http://cdn.example.com/icon' },
+      { faviconUrl: '//invalid.example/icon' },
+      { faviconUrl: '/assets/icon.png' },
+      { faviconUrl: '/status-favicons/nested/icon.png' },
+    ]) {
+      await request(server)
+        .patch(settingsPath)
+        .send({ ...renamed, name: 'Invalid edit', ...invalid })
+        .expect(400);
+    }
+    const before = await request(server).get(publicPath).expect(200);
+    expect(before.body.data).toMatchObject({ ...renamed, ...appearance });
+
+    await request(server)
+      .patch(settingsPath)
+      .send({ ...renamed, theme: 'dark' })
+      .expect(200);
+    const themed = await request(server)
+      .get(publicPath)
+      .set('If-None-Match', before.headers.etag!)
+      .expect(200);
+    expect(themed.body.data).toMatchObject({ ...appearance, theme: 'dark' });
+    const localIcon = '/status-favicons/acme.png?v=2';
+    await request(server)
+      .patch(settingsPath)
+      .send({ ...renamed, faviconUrl: localIcon })
+      .expect(200);
+    const branded = await request(server)
+      .get(publicPath)
+      .set('If-None-Match', themed.headers.etag!)
+      .expect(200);
+    expect(branded.body.data.faviconUrl).toBe(localIcon);
+
+    const cleared = await request(server)
+      .patch(settingsPath)
+      .send({ ...renamed, faviconUrl: null })
+      .expect(200);
+    expect(cleared.body.data).toMatchObject({
+      faviconUrl: null,
+      theme: 'dark',
+      logoUrl: appearance.logoUrl,
+    });
+    const after = await request(server)
+      .get(publicPath)
+      .set('If-None-Match', branded.headers.etag!)
+      .expect(200);
+    expect(after.body.data).not.toHaveProperty('faviconUrl');
+    expect(after.body.data).toMatchObject({ theme: 'dark', logoUrl: appearance.logoUrl });
+    await request(server).get(publicPath).set('If-None-Match', after.headers.etag!).expect(304);
   });
 
   it('returns an explicit conflict for a globally reserved unpublished slug', async () => {

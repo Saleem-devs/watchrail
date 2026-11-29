@@ -43,6 +43,41 @@
 }
 
 @layer base {
+  /* Resolve paired tokens at each theme boundary, including the editor preview. */
+  :root,
+  [data-status-theme] {
+    --color-rail-canvas: light-dark(--theme(--color-rail-canvas inline), #121212);
+    --color-rail-workspace: light-dark(--theme(--color-rail-workspace inline), #121212);
+    --color-rail-sidebar: light-dark(--theme(--color-rail-sidebar inline), #141414);
+    --color-rail-surface: light-dark(--theme(--color-rail-surface inline), #181818);
+    --color-rail-header: light-dark(--theme(--color-rail-header inline), #121212);
+    --color-rail-raised: light-dark(--theme(--color-rail-raised inline), #1a1a1a);
+    --color-rail-overlay: light-dark(--theme(--color-rail-overlay inline), #1f1f1f);
+    --color-rail-input: light-dark(--theme(--color-rail-input inline), #171717);
+    --color-rail-border: light-dark(--theme(--color-rail-border inline), #2a2a2a);
+    --color-rail-border-strong: light-dark(--theme(--color-rail-border-strong inline), #3a3a3a);
+    --color-rail-hover: light-dark(--theme(--color-rail-hover inline), #222222);
+    --color-rail-selected: light-dark(--theme(--color-rail-selected inline), #242424);
+    --color-rail-selected-border: light-dark(--theme(--color-rail-selected-border inline), #383838);
+    --color-rail-text: light-dark(--theme(--color-rail-text inline), #ededed);
+    --color-rail-subtle: light-dark(--theme(--color-rail-subtle inline), #b4b4b4);
+    --color-rail-muted: light-dark(--theme(--color-rail-muted inline), #858585);
+    --color-rail-accent: light-dark(--theme(--color-rail-accent inline), #3ecf8e);
+    --color-rail-accent-hover: light-dark(--theme(--color-rail-accent-hover inline), #56d9a0);
+    --color-rail-accent-light: light-dark(--theme(--color-rail-accent-light inline), #a7f3d0);
+    --color-rail-on-accent: light-dark(--theme(--color-rail-on-accent inline), #052e1d);
+    --color-rail-success: light-dark(--theme(--color-rail-success inline), #3ecf8e);
+    --color-rail-warning: light-dark(--theme(--color-rail-warning inline), #f8c765);
+    --color-rail-danger: light-dark(--theme(--color-rail-danger inline), #ff9298);
+    --color-rail-impaired: light-dark(--theme(--color-rail-impaired inline), #b8a7ff);
+    --color-rail-chart-1: light-dark(--theme(--color-rail-chart-1 inline), #3ecf8e);
+    --color-rail-chart-2: light-dark(--theme(--color-rail-chart-2 inline), #55a7f3);
+    --color-rail-chart-3: light-dark(--theme(--color-rail-chart-3 inline), #b58af5);
+    --color-rail-chart-4: light-dark(--theme(--color-rail-chart-4 inline), #f19a4b);
+    --color-rail-danger-surface: light-dark(--theme(--color-rail-danger-surface inline), #241313);
+    --color-rail-shadow: light-dark(--theme(--color-rail-shadow inline), rgb(0 0 0 / 55%));
+  }
+
   :root {
     color-scheme: light;
     accent-color: var(--color-rail-accent);
@@ -53,37 +88,22 @@
   @media (prefers-color-scheme: dark) {
     :root {
       color-scheme: dark;
-      --color-rail-canvas: #121212;
-      --color-rail-workspace: #121212;
-      --color-rail-sidebar: #141414;
-      --color-rail-surface: #181818;
-      --color-rail-header: #121212;
-      --color-rail-raised: #1a1a1a;
-      --color-rail-overlay: #1f1f1f;
-      --color-rail-input: #171717;
-      --color-rail-border: #2a2a2a;
-      --color-rail-border-strong: #3a3a3a;
-      --color-rail-hover: #222222;
-      --color-rail-selected: #242424;
-      --color-rail-selected-border: #383838;
-      --color-rail-text: #ededed;
-      --color-rail-subtle: #b4b4b4;
-      --color-rail-muted: #858585;
-      --color-rail-accent: #3ecf8e;
-      --color-rail-accent-hover: #56d9a0;
-      --color-rail-accent-light: #a7f3d0;
-      --color-rail-on-accent: #052e1d;
-      --color-rail-success: #3ecf8e;
-      --color-rail-warning: #f8c765;
-      --color-rail-danger: #ff9298;
-      --color-rail-impaired: #b8a7ff;
-      --color-rail-chart-1: #3ecf8e;
-      --color-rail-chart-2: #55a7f3;
-      --color-rail-chart-3: #b58af5;
-      --color-rail-chart-4: #f19a4b;
-      --color-rail-danger-surface: #241313;
-      --color-rail-shadow: rgb(0 0 0 / 55%);
     }
+  }
+
+  /* A public page owns the viewport. A settings preview owns only its subtree. */
+  :root:has(main[data-status-theme='light']),
+  [data-status-theme='light'] {
+    color-scheme: light;
+  }
+
+  :root:has(main[data-status-theme='dark']),
+  [data-status-theme='dark'] {
+    color-scheme: dark;
+  }
+
+  [data-status-theme='system'] {
+    color-scheme: light dark;
   }
 
   ::selection {

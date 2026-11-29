@@ -114,7 +114,7 @@ export function StatusPageDomainPanel({
           </p>
         ) : !domain ? (
           <form
-            className="flex max-w-xl flex-wrap items-end gap-3"
+            className="flex max-w-xl flex-wrap items-end gap-3 !p-0"
             onSubmit={(event) => {
               event.preventDefault();
               void act('add');

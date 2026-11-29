@@ -1,3 +1,4 @@
+import { STATUS_PAGE_THEMES, isStatusPageFaviconUrl } from '@watchrail/domain';
 import { z } from 'zod';
 
 const componentSchema = z
@@ -17,10 +18,23 @@ const logoUrlSchema = z
   })
   .nullable();
 
+const appearanceFields = {
+  faviconUrl: z
+    .string()
+    .refine(isStatusPageFaviconUrl, {
+      message:
+        'Use an HTTPS image URL without credentials, an image in /status-favicons/, /billflow-logo.png, or /watchrail-mark.svg.',
+    })
+    .nullable()
+    .optional(),
+  theme: z.enum(STATUS_PAGE_THEMES).optional(),
+};
+
 export const createStatusPageSchema = z
   .object({
     name: z.string(),
     logoUrl: logoUrlSchema.optional(),
+    ...appearanceFields,
     slug: z.string(),
     published: z.boolean().optional(),
     components: z.array(componentSchema),
@@ -31,6 +45,7 @@ export const updateStatusPageSettingsSchema = z
   .object({
     name: z.string(),
     logoUrl: logoUrlSchema.optional(),
+    ...appearanceFields,
     slug: z.string(),
   })
   .strict();

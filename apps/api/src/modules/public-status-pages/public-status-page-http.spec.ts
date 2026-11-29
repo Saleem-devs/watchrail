@@ -30,6 +30,17 @@ describe('public status page HTTP policy', () => {
     expect(createPublicStatusPageEtag(first)).not.toBe(createPublicStatusPageEtag(changed));
   });
 
+  it.each([
+    { theme: 'light' as const },
+    { faviconUrl: '/status-favicons/custom-icon.png' },
+    { logoUrl: '/custom-logo.svg' },
+  ])('invalidates the ETag for an appearance-only edit %j', (appearance) => {
+    const page = projection();
+    expect(createPublicStatusPageEtag({ ...page, ...appearance })).not.toBe(
+      createPublicStatusPageEtag(page),
+    );
+  });
+
   it('matches strong, weak, wildcard, and list validators', () => {
     const etag = createPublicStatusPageEtag(projection());
     const strongEtag = etag.slice(2);
