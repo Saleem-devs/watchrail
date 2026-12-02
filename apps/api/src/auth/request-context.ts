@@ -1,10 +1,13 @@
 import { Inject, Injectable, type NestMiddleware } from '@nestjs/common';
+import type { WorkspaceAuditActor } from '@watchrail/db';
 import type { NextFunction, Request, Response } from 'express';
 import { APP_CONFIG, type AppConfig } from '../config/config.js';
 import { ROLE_PERMISSIONS, type Permission } from './permissions.js';
 
 export interface RequestContext {
   actorId: string;
+  /** Verified credential ID. The principal remains the credential's owning user. */
+  apiKeyId?: string;
   organizationId: string;
   /** Effective permissions after applying both role and API-key scope limits. */
   permissions: readonly Permission[];
@@ -21,6 +24,18 @@ export const DEVELOPMENT_REQUEST_CONTEXT: RequestContext = {
   permissions: ROLE_PERMISSIONS.owner ?? [],
   authenticationType: 'DEVELOPMENT',
 };
+
+export function requestAuditActor(context: RequestContext): WorkspaceAuditActor {
+  if (context.authenticationType === 'API_KEY') {
+    if (!context.apiKeyId) throw new Error('Missing authenticated API credential identity.');
+    return { actorType: 'api_key', actorId: context.actorId, actorCredentialId: context.apiKeyId };
+  }
+  const actorTypes = { SESSION: 'user', DEVELOPMENT: 'development' } as const;
+  return {
+    actorType: context.authenticationType ? actorTypes[context.authenticationType] : 'principal',
+    actorId: context.actorId,
+  };
+}
 
 export function requestCan(context: RequestContext, permission: Permission): boolean {
   return context.permissions.includes(permission);

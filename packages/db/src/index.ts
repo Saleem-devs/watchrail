@@ -46,3 +46,4 @@ export * from './workspace-secret-repository.js';
 export * from './workspace-secret-use-policy.js';
 
 export * from './status-page-domain-repository.js';
+export * from './workspace-audit-repository.js';

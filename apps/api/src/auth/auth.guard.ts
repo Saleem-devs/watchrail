@@ -125,6 +125,7 @@ export class WatchrailAuthGuard implements CanActivate {
       }
       request.watchrailContext = {
         actorId: identity.userId,
+        apiKeyId: identity.id,
         organizationId: identity.organizationId,
         permissions: scopes.filter((permission) => hasPermission(identity.role, permission)),
         authenticationType: 'API_KEY',

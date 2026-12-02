@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { AuthApiKeyRepository, AuthMembershipRepository } from '@watchrail/db';
 import { hasPermission } from '../../auth/permissions.js';
-import type { RequestContext } from '../../auth/request-context.js';
+import { requestAuditActor, type RequestContext } from '../../auth/request-context.js';
 import { hashApiKey } from './api-key-auth.js';
 import type { CreateApiCredentialInput } from './dto/create-api-credential.input.js';
 
@@ -33,16 +33,19 @@ export class ApiCredentialsService {
 
     const secret = randomBytes(32).toString('base64url');
     const token = `wrk_${secret}`;
-    const record = await this.credentials.create({
-      name: input.name,
-      keyHash: hashApiKey(token),
-      start: token.slice(0, 12),
-      prefix: 'wrk_',
-      userId: context.actorId,
-      organizationId: context.organizationId,
-      permissions: JSON.stringify(permissions),
-      expiresAt,
-    });
+    const record = await this.credentials.create(
+      {
+        name: input.name,
+        keyHash: hashApiKey(token),
+        start: token.slice(0, 12),
+        prefix: 'wrk_',
+        userId: context.actorId,
+        organizationId: context.organizationId,
+        permissions: JSON.stringify(permissions),
+        expiresAt,
+      },
+      requestAuditActor(context),
+    );
     return { record, token };
   }
 
@@ -52,7 +55,7 @@ export class ApiCredentialsService {
 
   async revoke(context: RequestContext, id: string): Promise<void> {
     requireHumanSession(context);
-    if (!(await this.credentials.revoke(context.organizationId, id))) {
+    if (!(await this.credentials.revoke(context.organizationId, id, requestAuditActor(context)))) {
       throw new NotFoundException('API credential not found.');
     }
   }

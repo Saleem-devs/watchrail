@@ -7,7 +7,48 @@ vi.mock('./org-switcher', () => ({
   OrgSwitcher: () => <button type="button">Acme workspace</button>,
 }));
 
+const auditAccess = vi.hoisted(() =>
+  vi.fn((): { status: string; workspaceId?: string } => ({ status: 'denied' })),
+);
+vi.mock('../features/audit-log/use-audit-log-access', () => ({ useAuditLogAccess: auditAccess }));
+
 describe('AppShell', () => {
+  it('links the workspace and project menus to the authorized workspace’s audit log', async () => {
+    const user = userEvent.setup();
+    const view = render(
+      <AppShell page="projects" workspaceId="org-1">
+        Projects
+      </AppShell>,
+    );
+    expect(screen.queryByRole('link', { name: 'Audit log' })).toBeNull();
+    try {
+      auditAccess.mockReturnValue({ status: 'allowed', workspaceId: 'org-1' });
+      view.rerender(
+        <AppShell page="audit-log" workspaceId="org-1">
+          Audit history
+        </AppShell>,
+      );
+      expect(screen.getByRole('link', { name: 'Audit log' })).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
+      view.rerender(
+        <AppShell page="overview" projectId="project-1">
+          Project overview
+        </AppShell>,
+      );
+      await user.click(screen.getByRole('button', { name: 'Open workspace navigation' }));
+      for (const nav of screen.getAllByRole('navigation', { name: 'Workspace navigation' })) {
+        expect(within(nav).getByRole('link', { name: 'Audit log' })).toHaveAttribute(
+          'href',
+          '/workspaces/org-1/audit-log',
+        );
+      }
+    } finally {
+      auditAccess.mockReturnValue({ status: 'denied' });
+    }
+  });
+
   it('marks the current workspace page and keeps creation separate from navigation', () => {
     render(
       <AppShell page="overview" projectId="project-1">

@@ -7,6 +7,11 @@ import { Test } from '@nestjs/testing';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import {
+  authMember,
+  authOrganization,
+  authUser,
+  eq,
+  workspaceAuditEvents,
   CheckExecutionRepository,
   createDatabaseConnection,
   migrateDatabase,
@@ -206,6 +211,150 @@ describe('monitor API', () => {
       .expect(200);
     expect(filtered.body.data).toEqual([]);
     expect(filtered.body.summary.total).toBe(0);
+  });
+
+  it('audits monitor and credential mutations with the authenticated actor and safe resource snapshots', async () => {
+    const operatorId = '00000000-0000-4000-8000-000000000001';
+    const organizationId = '00000000-0000-4000-8000-000000000002';
+    await database
+      .insert(authUser)
+      .values({ id: operatorId, name: 'Audit operator', email: 'operator@example.test' })
+      .onConflictDoNothing();
+    await database
+      .insert(authOrganization)
+      .values({ id: organizationId, name: 'Audit workspace' })
+      .onConflictDoNothing();
+    await database
+      .insert(authMember)
+      .values({ organizationId, userId: operatorId, role: 'owner' })
+      .onConflictDoNothing();
+
+    const http = request(app.getHttpServer());
+    const credential = await http
+      .post('/api/api-credentials')
+      .send({
+        name: 'Ops automation',
+        permissions: ['monitor:update'],
+      })
+      .expect(201);
+    const key = credential.body.data.token as string;
+    const credentialId = credential.body.data.id as string;
+    const monitor = await http
+      .post(`/api/monitors?projectId=${projectId}`)
+      .send({
+        name: 'Billing',
+        url: 'https://example.test/private-check',
+      })
+      .expect(201);
+    const monitorId = monitor.body.data.id as string;
+    const endpoint = `/api/monitors/${monitorId}`;
+
+    const patch = (path: string, data: object) =>
+      http
+        .patch(`${endpoint}/${path}`)
+        .set('Authorization', `Bearer ${key}`)
+        .send(data)
+        .expect(200);
+    await patch('name', { name: 'Payments' });
+    await patch('schedule-settings', { intervalSeconds: 120 });
+    await Promise.all([
+      patch('lifecycle', { lifecycleState: 'PAUSED' }),
+      patch('lifecycle', { lifecycleState: 'PAUSED' }),
+    ]);
+    await patch('lifecycle', { lifecycleState: 'ENABLED' });
+    await patch('lifecycle', { lifecycleState: 'ARCHIVED' });
+    await http
+      .patch(`${endpoint}/lifecycle`)
+      .set('Authorization', `Bearer ${key}`)
+      .send({ lifecycleState: 'ENABLED' })
+      .expect(409);
+    await Promise.all([
+      http.delete(`/api/api-credentials/${credentialId}`).expect(204),
+      http.delete(`/api/api-credentials/${credentialId}`).expect(204),
+    ]);
+
+    const events = (id: string) =>
+      database.select().from(workspaceAuditEvents).where(eq(workspaceAuditEvents.resourceId, id));
+    const monitorEvents = await events(monitorId);
+    expect(monitorEvents.map((row) => row.action).sort()).toEqual([
+      'archived',
+      'created',
+      'paused',
+      'renamed',
+      'resumed',
+      'updated',
+    ]);
+    for (const row of monitorEvents) {
+      const isCreation = row.action === 'created';
+      expect(row).toMatchObject({
+        organizationId,
+        projectId,
+        actorId: operatorId,
+        resourceType: 'monitor',
+        actorType: isCreation ? 'development' : 'api_key',
+        actorCredentialId: isCreation ? null : credentialId,
+        resourceName: isCreation ? 'Billing' : 'Payments',
+      });
+    }
+    const credentialEvents = await events(credentialId);
+    expect(credentialEvents.map((row) => row.action).sort()).toEqual(['created', 'revoked']);
+    for (const row of credentialEvents) {
+      expect(row).toMatchObject({
+        organizationId,
+        actorId: operatorId,
+        actorType: 'development',
+        resourceType: 'api_credential',
+        resourceName: 'Ops automation',
+        actorCredentialId: null,
+      });
+    }
+    const serialized = JSON.stringify([...monitorEvents, ...credentialEvents]);
+    expect(serialized).not.toContain(key);
+    expect(serialized).not.toContain(key.slice(0, 12));
+    expect(serialized).not.toContain('private-check');
+  });
+
+  it('rolls back a monitor rename if its audit write cannot commit', async () => {
+    const http = request(app.getHttpServer());
+    const created = await http
+      .post(`/api/monitors?projectId=${projectId}`)
+      .send({
+        name: 'Billing before rename',
+        url: 'https://example.test',
+      })
+      .expect(201);
+    const monitorId = created.body.data.id as string;
+    await database.$client.query(
+      "alter table workspace_audit_events add constraint qa_reject_audit_rename check (resource_name <> 'Rejected rename')",
+    );
+    const logger = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    try {
+      await http
+        .patch(`/api/monitors/${monitorId}/name`)
+        .send({ name: 'Rejected rename' })
+        .expect(500);
+      expect(
+        logger.mock.calls.some(
+          ([error]) =>
+            error?.cause?.code === '23514' && error.cause.constraint === 'qa_reject_audit_rename',
+        ),
+      ).toBe(true);
+      const stored = await new MonitorRepository(database).findForOrganization(
+        '00000000-0000-4000-8000-000000000002',
+        monitorId,
+      );
+      expect(stored?.name).toBe('Billing before rename');
+      const events = await database
+        .select()
+        .from(workspaceAuditEvents)
+        .where(eq(workspaceAuditEvents.resourceId, monitorId));
+      expect(events.map((row) => row.action)).toEqual(['created']);
+    } finally {
+      logger.mockRestore();
+      await database.$client.query(
+        'alter table workspace_audit_events drop constraint qa_reject_audit_rename',
+      );
+    }
   });
 
   it('creates a heartbeat monitor, reveals its credential once, and records redacted signals', async () => {

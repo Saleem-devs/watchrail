@@ -92,7 +92,7 @@ import type { CreateMonitorCommand } from '@watchrail/domain';
 import { RequestHeaderStorageError, storeRequestHeaders } from '@watchrail/http-header-security';
 import { AssertionRetentionError, storeResponseAssertions } from '@watchrail/assertion-security';
 import { APP_CONFIG, type AppConfig } from '../../config/config.js';
-import { requestCan, type RequestContext } from '../../auth/request-context.js';
+import { requestAuditActor, requestCan, type RequestContext } from '../../auth/request-context.js';
 import { PERMISSIONS } from '../../auth/permissions.js';
 import type { MonitorListQuery } from './dto/monitor-list-query.js';
 import {
@@ -115,6 +115,10 @@ export class MonitorsService {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
+  private monitorsFor(context: RequestContext): MonitorRepository {
+    return this.monitors.forActor(requestAuditActor(context));
+  }
+
   async create(
     context: RequestContext,
     projectId: string,
@@ -136,7 +140,7 @@ export class MonitorsService {
           { allowRetain: false },
         );
         this.assertSecretUse(context, workflowUsesWorkspaceSecrets(workflow));
-        return await this.monitors.create(
+        return await this.monitorsFor(context).create(
           context.organizationId,
           monitorId,
           monitor,
@@ -151,7 +155,7 @@ export class MonitorsService {
         const heartbeatTokenHash = createHash('sha256')
           .update(heartbeatToken, 'utf8')
           .digest('hex');
-        const created = await this.monitors.create(
+        const created = await this.monitorsFor(context).create(
           context.organizationId,
           monitorId,
           monitor,
@@ -164,7 +168,7 @@ export class MonitorsService {
         return Object.assign(created, { heartbeatToken });
       }
       if (monitor.type !== 'HTTP' && monitor.type !== 'KEYWORD') {
-        return await this.monitors.create(
+        return await this.monitorsFor(context).create(
           context.organizationId,
           monitorId,
           monitor,
@@ -189,7 +193,7 @@ export class MonitorsService {
         { allowRetain: false },
       );
       this.assertSecretUse(context, containsWorkspaceSecretReference(assertions));
-      return await this.monitors.create(
+      return await this.monitorsFor(context).create(
         context.organizationId,
         monitorId,
         monitor,
@@ -241,7 +245,7 @@ export class MonitorsService {
     try {
       const input = parseApiWorkflowConfiguration(value);
       this.assertSecretUse(context, workflowUsesWorkspaceSecrets(input));
-      return await this.monitors.updateApiWorkflow(
+      return await this.monitorsFor(context).updateApiWorkflow(
         context.organizationId,
         monitorId,
         (current) =>
@@ -302,7 +306,11 @@ export class MonitorsService {
   ): Promise<MonitorRecord> {
     try {
       const settings = parseDnsMonitorSettings(value);
-      return await this.monitors.updateDnsSettings(context.organizationId, monitorId, settings);
+      return await this.monitorsFor(context).updateDnsSettings(
+        context.organizationId,
+        monitorId,
+        settings,
+      );
     } catch (error) {
       if (error instanceof DnsMonitorInputError) {
         throw new BadRequestException({
@@ -336,7 +344,7 @@ export class MonitorsService {
         warningDays: input.warningDays,
         timeoutMs: input.timeoutMs,
       });
-      return await this.monitors.updateDomainExpirySettings(
+      return await this.monitorsFor(context).updateDomainExpirySettings(
         context.organizationId,
         monitorId,
         settings,
@@ -366,7 +374,7 @@ export class MonitorsService {
   ): Promise<MonitorRecord> {
     try {
       const heartbeat = parseHeartbeatMonitorSettings(value);
-      return await this.monitors.updateHeartbeatSettings(
+      return await this.monitorsFor(context).updateHeartbeatSettings(
         context.organizationId,
         monitorId,
         heartbeat,
@@ -395,7 +403,7 @@ export class MonitorsService {
     name: string,
   ): Promise<MonitorRecord> {
     try {
-      return await this.monitors.updateName(context.organizationId, monitorId, name);
+      return await this.monitorsFor(context).updateName(context.organizationId, monitorId, name);
     } catch (error) {
       if (error instanceof MonitorUpdateNotFoundError) {
         throw new NotFoundException({ code: 'MONITOR_NOT_FOUND', message: error.message });
@@ -412,7 +420,7 @@ export class MonitorsService {
     try {
       const updates = normalizeRequestHeaderUpdates(value);
       this.assertSecretUse(context, requestHeadersUseWorkspaceSecrets(updates));
-      return await this.monitors.updateRequestHeaders(
+      return await this.monitorsFor(context).updateRequestHeaders(
         context.organizationId,
         monitorId,
         (current) =>
@@ -458,7 +466,7 @@ export class MonitorsService {
   ): Promise<MonitorRecord> {
     try {
       this.assertSecretUse(context, containsWorkspaceSecretReference(value));
-      return await this.monitors.updateAssertions(
+      return await this.monitorsFor(context).updateAssertions(
         context.organizationId,
         monitorId,
         (current, method) =>
@@ -773,7 +781,7 @@ export class MonitorsService {
   ): Promise<MonitorRecord> {
     try {
       const settings = parseHttpMonitorSettings(value);
-      return await this.monitors.updateHttpSettings(
+      return await this.monitorsFor(context).updateHttpSettings(
         context.organizationId,
         monitorId,
         settings,
@@ -807,7 +815,11 @@ export class MonitorsService {
   ): Promise<MonitorRecord> {
     try {
       const settings = parseKeywordMonitorSettings(value);
-      return await this.monitors.updateKeywordSettings(context.organizationId, monitorId, settings);
+      return await this.monitorsFor(context).updateKeywordSettings(
+        context.organizationId,
+        monitorId,
+        settings,
+      );
     } catch (error) {
       if (error instanceof KeywordMonitorInputError) {
         throw new BadRequestException({
@@ -833,7 +845,11 @@ export class MonitorsService {
   ): Promise<MonitorRecord> {
     try {
       const settings = parseTcpMonitorSettings(value);
-      return await this.monitors.updateTcpSettings(context.organizationId, monitorId, settings);
+      return await this.monitorsFor(context).updateTcpSettings(
+        context.organizationId,
+        monitorId,
+        settings,
+      );
     } catch (error) {
       if (error instanceof MonitorInputError || error instanceof TcpMonitorInputError) {
         throw new BadRequestException({
@@ -859,7 +875,11 @@ export class MonitorsService {
   ): Promise<MonitorRecord> {
     try {
       const settings = parseIcmpMonitorSettings(value);
-      return await this.monitors.updateIcmpSettings(context.organizationId, monitorId, settings);
+      return await this.monitorsFor(context).updateIcmpSettings(
+        context.organizationId,
+        monitorId,
+        settings,
+      );
     } catch (error) {
       if (error instanceof IcmpMonitorInputError) {
         throw new BadRequestException({
@@ -891,7 +911,7 @@ export class MonitorsService {
         requestHeadersUseWorkspaceSecrets(requestHeaderUpdates) ||
           containsWorkspaceSecretReference(update.assertions),
       );
-      return await this.monitors.updateConfiguration(
+      return await this.monitorsFor(context).updateConfiguration(
         context.organizationId,
         monitorId,
         update.settings,
@@ -967,7 +987,7 @@ export class MonitorsService {
   ): Promise<MonitorRecord> {
     try {
       const statusPolicy = parseHttpStatusPolicy(value);
-      return await this.monitors.updateStatusPolicy(
+      return await this.monitorsFor(context).updateStatusPolicy(
         context.organizationId,
         monitorId,
         statusPolicy,
@@ -997,7 +1017,7 @@ export class MonitorsService {
   ): Promise<MonitorRecord> {
     try {
       const { intervalSeconds } = parseMonitorScheduleSettings(value);
-      return await this.monitors.updateScheduleSettings(
+      return await this.monitorsFor(context).updateScheduleSettings(
         context.organizationId,
         monitorId,
         intervalSeconds,
@@ -1024,7 +1044,7 @@ export class MonitorsService {
   ): Promise<MonitorRecord> {
     try {
       const { lifecycleState } = parseMonitorLifecycleSettings(value);
-      return await this.monitors.updateLifecycle(
+      return await this.monitorsFor(context).updateLifecycle(
         context.organizationId,
         monitorId,
         lifecycleState,
@@ -1063,7 +1083,7 @@ export class MonitorsService {
           locations: ['Multi-location execution is not enabled.'],
         });
       }
-      return await this.monitors.updateLocations(
+      return await this.monitorsFor(context).updateLocations(
         context.organizationId,
         monitorId,
         locations,

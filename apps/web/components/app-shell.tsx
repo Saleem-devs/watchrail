@@ -11,6 +11,7 @@ import {
   ChevronRight,
   KeyRound,
   LayoutDashboard,
+  History,
   LockKeyhole,
   Menu,
   PanelLeft,
@@ -25,6 +26,7 @@ import {
 } from 'lucide-react';
 import { OrgSwitcher } from './org-switcher';
 import { ProjectSwitcher } from './project-switcher';
+import { useAuditLogAccess } from '../features/audit-log/use-audit-log-access';
 import { MONITOR_TYPES, type MonitorType } from '../features/monitors/monitor-types';
 
 type Page =
@@ -39,6 +41,7 @@ type Page =
   | 'maintenance'
   | 'status-pages'
   | 'organization'
+  | 'audit-log'
   | 'secrets';
 type IconName =
   | 'overview'
@@ -54,6 +57,7 @@ type IconName =
   | 'credentials'
   | 'secrets'
   | 'menu'
+  | 'audit-log'
   | 'sidebar-control';
 
 type NavigationItem = {
@@ -105,7 +109,18 @@ const projectNavigationGroups: { label: string; items: NavigationItem[] }[] = [
 function navigationGroups(
   projectId?: string,
   workspaceId?: string,
+  auditWorkspaceId?: string,
 ): { label: string; items: NavigationItem[] }[] {
+  const auditItem: NavigationItem[] = auditWorkspaceId
+    ? [
+        {
+          label: 'Audit log',
+          page: 'audit-log',
+          icon: 'audit-log',
+          href: `/workspaces/${auditWorkspaceId}/audit-log`,
+        },
+      ]
+    : [];
   if (!projectId) {
     return [
       {
@@ -125,6 +140,7 @@ function navigationGroups(
             icon: 'organization',
           },
           { label: 'Secrets', href: '/settings/secrets', page: 'secrets', icon: 'secrets' },
+          ...auditItem,
         ],
       },
     ];
@@ -145,7 +161,11 @@ function navigationGroups(
         },
       ],
     },
-    ...projectNavigationGroups.slice(1),
+    ...projectNavigationGroups
+      .slice(1)
+      .map((group) =>
+        group.label === 'Workspace' ? { ...group, items: [...group.items, ...auditItem] } : group,
+      ),
   ];
   return groups.map((group) =>
     group.label !== 'Operations'
@@ -176,6 +196,7 @@ const shellIcons: Record<IconName, LucideIcon> = {
   members: Users,
   credentials: KeyRound,
   secrets: LockKeyhole,
+  'audit-log': History,
   menu: Menu,
   'sidebar-control': PanelLeft,
 };
@@ -330,10 +351,15 @@ function Navigation({
   const monitorsActive = page === 'monitors' || page === 'monitor-detail' || page === 'new-monitor';
   const [monitorsOpen, setMonitorsOpen] = useState(monitorsActive);
   const monitorNavigationId = useId();
+  const access = useAuditLogAccess(workspaceId);
 
   return (
     <nav aria-label="Workspace navigation" className="grid content-start gap-4">
-      {navigationGroups(projectId, workspaceId).map((group) => (
+      {navigationGroups(
+        projectId,
+        workspaceId,
+        access.status === 'allowed' ? access.workspaceId : undefined,
+      ).map((group) => (
         <div key={group.label} className="grid gap-1">
           <p
             className={`m-0 overflow-hidden px-3 text-[10px] font-medium tracking-[0.08em] whitespace-nowrap text-rail-muted uppercase transition-[max-height,padding,opacity] duration-150 ${collapsed ? 'max-h-0 pb-0 opacity-0' : 'max-h-5 pb-1 opacity-100'}`}

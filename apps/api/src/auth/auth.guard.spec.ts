@@ -89,6 +89,7 @@ describe('WatchrailAuthGuard authorization policy', () => {
     const handler = () => undefined;
     Reflect.defineMetadata('watchrail:permission', PERMISSIONS.SECRET_USE, handler);
     apiKeys.authenticate.mockResolvedValueOnce({
+      id: '44444444-4444-4444-8444-444444444444',
       userId: '11111111-1111-4111-8111-111111111111',
       organizationId: '22222222-2222-4222-8222-222222222222',
       role: 'editor',
@@ -106,6 +107,7 @@ describe('WatchrailAuthGuard authorization policy', () => {
     const handler = () => undefined;
     Reflect.defineMetadata('watchrail:permission', PERMISSIONS.SECRET_USE, handler);
     apiKeys.authenticate.mockResolvedValueOnce({
+      id: '44444444-4444-4444-8444-444444444444',
       userId: '11111111-1111-4111-8111-111111111111',
       organizationId: '22222222-2222-4222-8222-222222222222',
       role: 'admin',
@@ -118,6 +120,11 @@ describe('WatchrailAuthGuard authorization policy', () => {
     const context = executionContext(handler, ProtectedController, request);
 
     await expect(guard.canActivate(context)).resolves.toBe(true);
+    expect(request.watchrailContext).toMatchObject({
+      actorId: '11111111-1111-4111-8111-111111111111',
+      apiKeyId: '44444444-4444-4444-8444-444444444444',
+      authenticationType: 'API_KEY',
+    });
     expect(request.watchrailContext?.permissions).toEqual([
       PERMISSIONS.SECRET_USE,
       PERMISSIONS.MONITOR_UPDATE,

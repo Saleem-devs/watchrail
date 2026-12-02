@@ -453,7 +453,39 @@ describe('database migrations', () => {
       organizationId: existingMonitor.organizationId,
       statusPageId: installed.status_page_id,
     });
-    for (let index = verifiedHostIndex + 1; index < migrations.length; index += 1) {
+    const auditIndex = migrations.findIndex((migration) =>
+      migration.sql.some((statement) =>
+        statement.includes('CREATE TABLE "workspace_audit_events"'),
+      ),
+    );
+    expect(auditIndex).toBeGreaterThan(verifiedHostIndex);
+    for (let index = verifiedHostIndex + 1; index < auditIndex; index += 1) {
+      await applyMigration(migrations, index);
+    }
+    await connection.db.execute(sql`
+      insert into incident_action_events (organization_id, incident_id, actor_id, action, occurred_at)
+      values (${existingMonitor.organizationId}, ${legacyIncidentId}, ${legacyAuthUserId},
+        'ACKNOWLEDGED', '2026-11-01 12:00:00.123456+00')
+    `);
+    await applyMigration(migrations, auditIndex);
+    const migratedAudit = await connection.db.execute(sql`
+      select resource_type, resource_id, action, actor_type, actor_name, actor_id,
+        occurred_at = timestamptz '2026-11-01 12:00:00.123+00' as kept_source_time
+      from workspace_audit_events where organization_id = ${existingMonitor.organizationId}
+        and resource_id = ${legacyIncidentId} and action = 'acknowledged'
+    `);
+    expect(migratedAudit.rows).toEqual([
+      {
+        resource_type: 'incident',
+        resource_id: legacyIncidentId,
+        action: 'acknowledged',
+        actor_type: 'principal',
+        actor_name: null,
+        actor_id: legacyAuthUserId,
+        kept_source_time: true,
+      },
+    ]);
+    for (let index = auditIndex + 1; index < migrations.length; index += 1) {
       await applyMigration(migrations, index);
     }
     const appearance = await connection.db.execute(sql`

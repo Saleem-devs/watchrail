@@ -23,6 +23,7 @@ import {
   AuthInvitationRepository,
   AuthApiKeyRepository,
   AuthEmailOutboxRepository,
+  WorkspaceAuditRepository,
   WorkspaceSecretRepository,
   HeartbeatRepository,
   MaintenanceWindowRepository,
@@ -46,6 +47,11 @@ import { APP_CONFIG, type AppConfig } from '../../config/config.js';
     }),
   ],
   providers: [
+    {
+      provide: WorkspaceAuditRepository,
+      inject: [getDrizzleToken()],
+      useFactory: (db: WatchrailDatabase) => new WorkspaceAuditRepository(db),
+    },
     {
       provide: StatusPageDomainRepository,
       inject: [getDrizzleToken()],
@@ -190,6 +196,7 @@ import { APP_CONFIG, type AppConfig } from '../../config/config.js';
     },
   ],
   exports: [
+    WorkspaceAuditRepository,
     AuthEmailOutboxRepository,
     AuthApiKeyRepository,
     AuthMembershipRepository,
