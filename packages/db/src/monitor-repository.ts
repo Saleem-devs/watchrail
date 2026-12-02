@@ -42,12 +42,43 @@ import {
   workspaceSecrets,
   type MonitorRecord,
 } from './schema.js';
+import {
+  appendWorkspaceAuditEvent,
+  type WorkspaceAuditActor,
+} from './workspace-audit-repository.js';
 import { ensureDefaultProject } from './project-repository.js';
 import { assertWorkspaceSecretUseAuthorized } from './workspace-secret-use-policy.js';
 import { nextHeartbeatDeadline } from './heartbeat-schedule.js';
 
+type MonitorAuditAction = 'created' | 'updated' | 'renamed' | 'paused' | 'resumed' | 'archived';
+
 export class MonitorRepository {
-  constructor(private readonly db: WatchrailDatabase) {}
+  constructor(
+    private readonly db: WatchrailDatabase,
+    private readonly actor?: WorkspaceAuditActor,
+  ) {}
+
+  forActor(actor: WorkspaceAuditActor): MonitorRepository {
+    return new MonitorRepository(this.db, actor);
+  }
+
+  private async recordChange(
+    tx: MonitorTransaction,
+    monitor: MonitorRecord,
+    action: MonitorAuditAction,
+  ) {
+    if (this.actor) {
+      await appendWorkspaceAuditEvent(tx, {
+        ...this.actor,
+        organizationId: monitor.organizationId,
+        projectId: monitor.projectId,
+        action,
+        resourceType: 'monitor',
+        resourceId: monitor.id,
+        resourceName: monitor.name,
+      });
+    }
+  }
 
   async create(
     organizationId: string,
@@ -172,6 +203,7 @@ export class MonitorRepository {
       });
       await initializeAvailability(tx, organizationId, created.id, created.lifecycleState);
 
+      await this.recordChange(tx, created, 'created');
       return created;
     });
   }
@@ -269,14 +301,23 @@ export class MonitorRepository {
     monitorId: string,
     name: string,
   ): Promise<MonitorRecord> {
-    const [updated] = await this.db
-      .update(monitors)
-      .set({ name, updatedAt: sql`now()` })
-      .where(and(eq(monitors.id, monitorId), eq(monitors.organizationId, organizationId)))
-      .returning();
-
-    if (!updated) throw new MonitorUpdateNotFoundError();
-    return updated;
+    return this.db.transaction(async (tx) => {
+      const inOrganization = and(
+        eq(monitors.id, monitorId),
+        eq(monitors.organizationId, organizationId),
+      );
+      const [current] = await tx.select().from(monitors).where(inOrganization).for('no key update');
+      if (!current) throw new MonitorUpdateNotFoundError();
+      if (current.name === name) return current;
+      const [renamed] = await tx
+        .update(monitors)
+        .set({ name, updatedAt: sql`now()` })
+        .where(inOrganization)
+        .returning();
+      if (!renamed) throw new MonitorUpdateNotFoundError();
+      await this.recordChange(tx, renamed, 'renamed');
+      return renamed;
+    });
   }
 
   async updateStatusPolicy(
@@ -341,6 +382,7 @@ export class MonitorRepository {
         tlsPolicy: configuration.tlsPolicy,
         locations: configuration.locations,
       });
+      await this.recordChange(tx, updated, 'updated');
       return updated;
     });
   }
@@ -417,6 +459,7 @@ export class MonitorRepository {
         configuration.apiWorkflow,
       );
 
+      await this.recordChange(tx, updated, 'updated');
       return updated;
     });
   }
@@ -514,6 +557,7 @@ export class MonitorRepository {
         assertions,
         configuration.apiWorkflow,
       );
+      await this.recordChange(tx, updated, 'updated');
       return updated;
     });
   }
@@ -585,6 +629,7 @@ export class MonitorRepository {
         locations: configuration.locations,
       });
 
+      await this.recordChange(tx, updated, 'updated');
       return updated;
     });
   }
@@ -653,6 +698,7 @@ export class MonitorRepository {
         tlsPolicy: { type: 'DISABLED' },
         locations: configuration.locations,
       });
+      await this.recordChange(tx, updated, 'updated');
       return updated;
     });
   }
@@ -717,6 +763,7 @@ export class MonitorRepository {
         tlsPolicy: configuration.tlsPolicy,
         locations: configuration.locations,
       });
+      await this.recordChange(tx, updated, 'updated');
       return updated;
     });
   }
@@ -774,6 +821,7 @@ export class MonitorRepository {
         tlsPolicy: configuration.tlsPolicy,
         locations: configuration.locations,
       });
+      await this.recordChange(tx, updated, 'updated');
       return updated;
     });
   }
@@ -842,6 +890,7 @@ export class MonitorRepository {
         tlsPolicy: configuration.tlsPolicy,
         locations: configuration.locations,
       });
+      await this.recordChange(tx, updated, 'updated');
       return updated;
     });
   }
@@ -902,6 +951,7 @@ export class MonitorRepository {
         tlsPolicy: configuration.tlsPolicy,
         locations: ['local'],
       });
+      await this.recordChange(tx, updated, 'updated');
       return updated;
     });
   }
@@ -983,6 +1033,7 @@ export class MonitorRepository {
         assertions,
         configuration.apiWorkflow,
       );
+      await this.recordChange(tx, updated, 'updated');
       return updated;
     });
   }
@@ -1066,6 +1117,7 @@ export class MonitorRepository {
         configuration.assertions,
         apiWorkflow,
       );
+      await this.recordChange(tx, updated, 'updated');
       return updated;
     });
   }
@@ -1142,6 +1194,7 @@ export class MonitorRepository {
         tlsPolicy: configuration.tlsPolicy,
         locations: configuration.locations,
       });
+      await this.recordChange(tx, updated, 'updated');
       return updated;
     });
   }
@@ -1215,6 +1268,7 @@ export class MonitorRepository {
         tlsPolicy: { type: 'DISABLED' },
         locations: ['local'],
       });
+      await this.recordChange(tx, updated, 'updated');
       return updated;
     });
   }
@@ -1306,6 +1360,7 @@ export class MonitorRepository {
         tlsPolicy: configuration.tlsPolicy,
         locations: [...locations],
       });
+      await this.recordChange(tx, updated, 'updated');
       return updated;
     });
   }
@@ -1362,6 +1417,8 @@ export class MonitorRepository {
             ),
           );
       }
+      const action = { PAUSED: 'paused', ENABLED: 'resumed', ARCHIVED: 'archived' } as const;
+      await this.recordChange(tx, updated, action[lifecycleState]);
       return updated;
     });
   }

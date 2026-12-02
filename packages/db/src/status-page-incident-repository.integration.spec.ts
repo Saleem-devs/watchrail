@@ -1,3 +1,4 @@
+import { WorkspaceAuditRepository } from './workspace-audit-repository.js';
 import { resolve } from 'node:path';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -74,6 +75,16 @@ describe('StatusPageIncidentRepository', () => {
       [3, 'RESOLVED'],
     ]);
     expect(resolved.resolvedAt).not.toBeNull();
+    const audit = await new WorkspaceAuditRepository(connection.db).list(organizationA, {
+      resourceType: 'status_page_incident',
+      limit: 100,
+    });
+    const entries = audit.items.filter((e) => e.resourceId === created.id);
+    expect(entries.map((e) => e.action).sort()).toEqual(['published', 'resolved', 'updated']);
+    expect(entries.every((e) => e.actorId === actor && e.resourceName === created.title)).toBe(
+      true,
+    );
+    expect(JSON.stringify(entries)).not.toContain(identified.updates[1]!.message);
   });
 
   it('rejects foreign components and hides incidents across tenants', async () => {

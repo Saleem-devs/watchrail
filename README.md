@@ -56,3 +56,11 @@ Set **Favicon URL** to a publicly accessible HTTPS image. To host an icon with W
 Open a published status page in the dashboard and select **Copy Markdown**. Paste the snippet into a README or documentation page. The badge links to the public status page and shows its overall status, including maintenance, outages, and unavailable monitoring evidence.
 
 The image URL is `/status/<slug>/badge.svg` on the shared frontend, or `/badge.svg` on that page’s verified, routed custom hostname. Each request reads the published page. Unpublishing the page makes subsequent badge requests return HTTP 404. Watchrail sends `Cache-Control: no-store`; how often an external site requests the image depends on its image proxy and the viewer’s browser.
+
+## Workspace audit log
+
+Open **Workspace → Audit log** as a workspace owner or admin to see who changed a resource and when. Filter by resource type or load older events. Timestamps are shown in UTC. API credential activity on monitors identifies both the owning account and the credential ID. Account IDs remain available when a display name is missing.
+
+The log covers monitor creation, configuration changes, pauses, resumes and archival, API credential creation and revocation, workspace secret changes, maintenance window changes, operator actions on incidents, and manual status-page incident publications and updates. Entries contain resource identifiers and display names. Secret values, credential tokens, monitor configuration, and free-text incident messages are excluded.
+
+Apply migration `0070` before starting the updated API. It imports existing secret, maintenance, incident-action and status-page incident records. Those sources identify the account but do not distinguish a session from an API credential. Monitor and API credential history starts with the updated writer. To capture every mutation from cutover, drain and stop old API writers before applying the migration, then resume writes on the updated API.

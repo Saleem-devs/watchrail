@@ -1,4 +1,8 @@
 import { sql } from 'drizzle-orm';
+import type {
+  WorkspaceAuditActorType,
+  WorkspaceAuditResourceType,
+} from './workspace-audit-types.js';
 import {
   check,
   boolean,
@@ -2866,5 +2870,52 @@ export const statusPageDomains = pgTable(
       columns: [table.statusPageId, table.organizationId],
       foreignColumns: [statusPages.id, statusPages.organizationId],
     }).onDelete('cascade'),
+  ],
+);
+
+/** Historical snapshots outlive resource removal, credential revocation, and actor deletion. */
+export const workspaceAuditEvents = pgTable(
+  'workspace_audit_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id').notNull(),
+    projectId: uuid('project_id'),
+    actorId: uuid('actor_id').notNull(),
+    actorName: text('actor_name'),
+    actorType: varchar('actor_type', { length: 16 }).$type<WorkspaceAuditActorType>().notNull(),
+    actorCredentialId: uuid('actor_credential_id'),
+    resourceType: varchar('resource_type', { length: 24 })
+      .$type<WorkspaceAuditResourceType>()
+      .notNull(),
+    resourceId: uuid('resource_id').notNull(),
+    resourceName: text('resource_name'),
+    action: varchar('action', { length: 32 }).notNull(),
+    // A JS Date carries milliseconds; use the same precision in the composite seek cursor.
+    occurredAt: timestamp('occurred_at', { withTimezone: true, precision: 3 })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    index('workspace_audit_time_idx').on(t.organizationId, t.occurredAt.desc(), t.id.desc()),
+    index('workspace_audit_resource_time_idx').on(
+      t.organizationId,
+      t.resourceType,
+      t.occurredAt.desc(),
+      t.id.desc(),
+    ),
+    check(
+      'workspace_audit_actor_kind',
+      sql`${t.actorType} in ('user','api_key','principal','development') and (${t.actorType}='api_key') = (${t.actorCredentialId} is not null)`,
+    ),
+    check(
+      'workspace_audit_resource_action',
+      sql`
+      (${t.resourceType}='monitor' and ${t.action} in ('created','renamed','updated','paused','resumed','archived')) or
+      (${t.resourceType}='api_credential' and ${t.action} in ('created','revoked')) or
+      (${t.resourceType}='secret' and ${t.action} in ('created','description_updated','rotated','archived')) or
+      (${t.resourceType}='maintenance_window' and ${t.action} in ('created','updated','archived')) or
+      (${t.resourceType}='incident' and ${t.action} in ('acknowledged','silenced','unsilenced','manually_resolved')) or
+      (${t.resourceType}='status_page_incident' and ${t.action} in ('published','updated','resolved'))`,
+    ),
   ],
 );

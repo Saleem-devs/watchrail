@@ -1,5 +1,9 @@
 import { and, desc, eq, gt, isNull, or } from 'drizzle-orm';
 import type { WatchrailDatabase } from './client.js';
+import {
+  appendWorkspaceAuditEvent,
+  type WorkspaceAuditActor,
+} from './workspace-audit-repository.js';
 import { authApiKey, authMember } from './schema.js';
 
 export interface AuthApiKeyIdentity {
@@ -13,26 +17,39 @@ export interface AuthApiKeyIdentity {
 export class AuthApiKeyRepository {
   constructor(private readonly db: WatchrailDatabase) {}
 
-  async create(input: {
-    name: string;
-    keyHash: string;
-    start: string;
-    prefix: string;
-    userId: string;
-    organizationId: string;
-    permissions: string;
-    expiresAt: Date | null;
-  }) {
-    const [created] = await this.db
-      .insert(authApiKey)
-      .values({
-        ...input,
-        key: input.keyHash,
-        enabled: true,
-      })
-      .returning();
-    if (!created) throw new Error('PostgreSQL did not return the created API credential.');
-    return created;
+  async create(
+    input: {
+      name: string;
+      keyHash: string;
+      start: string;
+      prefix: string;
+      userId: string;
+      organizationId: string;
+      permissions: string;
+      expiresAt: Date | null;
+    },
+    actor: WorkspaceAuditActor,
+  ) {
+    return this.db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(authApiKey)
+        .values({
+          ...input,
+          key: input.keyHash,
+          enabled: true,
+        })
+        .returning();
+      if (!created) throw new Error('PostgreSQL did not return the created API credential.');
+      await appendWorkspaceAuditEvent(tx, {
+        ...actor,
+        organizationId: input.organizationId,
+        action: 'created',
+        resourceType: 'api_credential',
+        resourceId: created.id,
+        resourceName: created.name,
+      });
+      return created;
+    });
   }
 
   list(organizationId: string) {
@@ -43,13 +60,28 @@ export class AuthApiKeyRepository {
       .orderBy(desc(authApiKey.createdAt));
   }
 
-  async revoke(organizationId: string, id: string): Promise<boolean> {
-    const revoked = await this.db
-      .update(authApiKey)
-      .set({ enabled: false, updatedAt: new Date() })
-      .where(and(eq(authApiKey.organizationId, organizationId), eq(authApiKey.id, id)))
-      .returning({ id: authApiKey.id });
-    return revoked.length === 1;
+  async revoke(organizationId: string, id: string, actor: WorkspaceAuditActor): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      const scoped = and(eq(authApiKey.organizationId, organizationId), eq(authApiKey.id, id));
+      const [record] = await tx
+        .select({ enabled: authApiKey.enabled, name: authApiKey.name })
+        .from(authApiKey)
+        .where(scoped)
+        .for('update');
+      if (!record) return false;
+      if (record.enabled === false) return true;
+
+      await tx.update(authApiKey).set({ enabled: false, updatedAt: new Date() }).where(scoped);
+      await appendWorkspaceAuditEvent(tx, {
+        ...actor,
+        organizationId,
+        resourceType: 'api_credential',
+        resourceId: id,
+        resourceName: record.name,
+        action: 'revoked',
+      });
+      return true;
+    });
   }
 
   async authenticate(keyHash: string, now = new Date()): Promise<AuthApiKeyIdentity | null> {

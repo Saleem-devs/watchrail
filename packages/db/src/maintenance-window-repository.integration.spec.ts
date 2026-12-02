@@ -1,3 +1,4 @@
+import { WorkspaceAuditRepository } from './workspace-audit-repository.js';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
@@ -86,6 +87,20 @@ describe('maintenance windows', () => {
         ({ action }) => action,
       ),
     ).toEqual(['CREATED', 'UPDATED', 'ARCHIVED']);
+    const audit = await new WorkspaceAuditRepository(connection.db).list(organizationA, {
+      resourceType: 'maintenance_window',
+      limit: 100,
+    });
+    expect(
+      audit.items
+        .filter((e) => e.resourceId === created.id)
+        .map((e) => [e.action, e.resourceName])
+        .sort(),
+    ).toEqual([
+      ['archived', 'Database maintenance'],
+      ['created', 'Routine maintenance'],
+      ['updated', 'Database maintenance'],
+    ]);
   });
 
   it('rejects cross-project and cross-tenant monitor targets', async () => {

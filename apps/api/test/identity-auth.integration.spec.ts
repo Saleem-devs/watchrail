@@ -12,6 +12,7 @@ import {
   AuthEmailOutboxRepository,
   AuthInvitationRepository,
   decryptAuthEmail,
+  ensureDefaultProject,
   createDatabaseConnection,
   createWatchrailDatabase,
   migrateDatabase,
@@ -351,7 +352,7 @@ describe('passwordless identity provisioning', () => {
     ).rejects.toThrow();
   });
 
-  it('lets a real production session reach protected reads while enforcing viewer RBAC', async () => {
+  async function signedInWorkspace() {
     const delivered = new Map<string, string>();
     const email = `production-session-${randomUUID()}@example.test`;
     const auth = createAuth(database, {
@@ -423,6 +424,98 @@ describe('passwordless identity provisioning', () => {
     app.setGlobalPrefix('api');
     await app.init();
     await app.listen(0, '127.0.0.1');
+    return { app, signedIn, membership: membership! };
+  }
+
+  it('scopes the workspace audit log, distinguishes credential actors and keeps secret material out of responses', async () => {
+    const { app, signedIn, membership } = await signedInWorkspace();
+    const http = request(app.getHttpServer());
+    const authorization = `Bearer ${signedIn.token}`;
+    const workspaceId = membership.organizationId;
+    const list = (query: Record<string, string> = {}) =>
+      http
+        .get('/api/audit-log')
+        .query({ workspaceId, ...query })
+        .set('Authorization', authorization);
+    try {
+      await http.get('/api/audit-log').expect(401);
+      await list({ workspaceId: randomUUID() }).expect(404);
+      await list({ limit: '0' }).expect(400);
+      await list({ cursor: 'broken' }).expect(400);
+
+      const credential = await http
+        .post('/api/api-credentials')
+        .set('Authorization', authorization)
+        .send({ name: 'Monitor automation', permissions: ['monitor:create'] })
+        .expect(201);
+      const key: string = credential.body.data.token;
+      const credentialId: string = credential.body.data.id;
+      await http.get('/api/audit-log').set('Authorization', `Bearer ${key}`).expect(403);
+      const project = await ensureDefaultProject(database, workspaceId);
+      const monitor = await http
+        .post(`/api/monitors?projectId=${project.id}`)
+        .set('Authorization', `Bearer ${key}`)
+        .send({ name: 'Billing health', url: 'https://example.test/private-audit-sentinel' })
+        .expect(201);
+      const monitorEvents = await list({ resourceType: 'monitor' }).expect(200);
+      expect(monitorEvents.body.data).toEqual([
+        expect.objectContaining({
+          actorType: 'api_key',
+          actorId: signedIn.user.id,
+          actorLabel: null,
+          actorCredentialId: credentialId,
+          resourceType: 'monitor',
+          action: 'created',
+          resourceId: monitor.body.data.id,
+          resourceLabel: 'Billing health',
+        }),
+      ]);
+      expect(monitorEvents.text).not.toContain('private-audit-sentinel');
+      await http
+        .delete(`/api/api-credentials/${credentialId}`)
+        .set('Authorization', authorization)
+        .expect(204);
+      const params = { limit: '1', resourceType: 'api_credential' };
+      const first = await list(params)
+        .expect(200)
+        .expect('Cache-Control', /no-store/);
+      expect(first.body.data).toEqual([
+        expect.objectContaining({
+          actorType: 'user',
+          actorId: signedIn.user.id,
+          actorLabel: null,
+          actorCredentialId: null,
+          action: 'revoked',
+          resourceLabel: 'Monitor automation',
+          resourceId: credentialId,
+        }),
+      ]);
+      expect(first.body.nextCursor).toEqual(expect.any(String));
+      const second = await list({ ...params, cursor: first.body.nextCursor }).expect(200);
+      expect(second.body.data).toEqual([
+        expect.objectContaining({ action: 'created', resourceId: credentialId }),
+      ]);
+      expect(second.body.nextCursor).toBeNull();
+      for (const response of [monitorEvents, first, second]) {
+        expect(response.text).not.toContain(key);
+        expect(response.text).not.toContain(createHash('sha256').update(key).digest('hex'));
+      }
+
+      for (const [role, status] of [
+        ['admin', 200],
+        ['editor', 403],
+        ['viewer', 403],
+      ] as const) {
+        await database.update(authMember).set({ role }).where(eq(authMember.id, membership.id));
+        await list().expect(status);
+      }
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('lets a real production session reach protected reads while enforcing viewer RBAC', async () => {
+    const { app, signedIn, membership } = await signedInWorkspace();
     try {
       await request(app.getHttpServer())
         .get('/api/organizations/current')
@@ -443,7 +536,7 @@ describe('passwordless identity provisioning', () => {
       const invalidSettings = await request(app.getHttpServer())
         .patch('/api/organizations/current')
         .set('Authorization', `Bearer ${signedIn.token}`)
-        .send({ name: 'Updated', organizationId: membership!.organizationId })
+        .send({ name: 'Updated', organizationId: membership.organizationId })
         .expect(400);
       expect(invalidSettings.body).toMatchObject({
         code: 'VALIDATION_FAILED',
@@ -535,7 +628,7 @@ describe('passwordless identity provisioning', () => {
       await database
         .update(authMember)
         .set({ role: 'viewer' })
-        .where(eq(authMember.id, membership!.id));
+        .where(eq(authMember.id, membership.id));
 
       await request(app.getHttpServer())
         .get('/api/monitors')
@@ -582,7 +675,7 @@ describe('passwordless identity provisioning', () => {
       await database
         .update(authMember)
         .set({ role: 'owner' })
-        .where(eq(authMember.id, membership!.id));
+        .where(eq(authMember.id, membership.id));
       await request(app.getHttpServer())
         .delete(`/api/api-credentials/${createdCredential.body.data.id as string}`)
         .set('Authorization', `Bearer ${signedIn.token}`)
