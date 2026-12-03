@@ -22,3 +22,4 @@ export * from './status-page-incident.js';
 export * from './tls.js';
 export * from './tcp.js';
 export * from './workspace-secret-reference.js';
+export type { WorkspaceUsage } from './workspace-usage.js';

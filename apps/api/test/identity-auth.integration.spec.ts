@@ -5,6 +5,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import {
   authMember,
+  authUser,
   authOrganization,
   authEmailOutbox,
   authApiKey,
@@ -424,7 +425,7 @@ describe('passwordless identity provisioning', () => {
     app.setGlobalPrefix('api');
     await app.init();
     await app.listen(0, '127.0.0.1');
-    return { app, signedIn, membership: membership! };
+    return { app, auth, signedIn, membership: membership! };
   }
 
   it('scopes the workspace audit log, distinguishes credential actors and keeps secret material out of responses', async () => {
@@ -509,6 +510,99 @@ describe('passwordless identity provisioning', () => {
         await database.update(authMember).set({ role }).where(eq(authMember.id, membership.id));
         await list().expect(status);
       }
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('only returns usage for the authenticated workspace to owners, admins and their explicitly scoped credentials', async () => {
+    const { app, signedIn, membership } = await signedInWorkspace();
+    const other = await signedInWorkspace();
+    const http = request(app.getHttpServer());
+    const workspaceId = membership.organizationId;
+    const getUsage = (token: string) =>
+      http.get('/api/usage').set('Authorization', `Bearer ${token}`);
+    const issueKey = async (name: string, scope: string): Promise<string> => {
+      const response = await http
+        .post('/api/api-credentials')
+        .set('Authorization', `Bearer ${signedIn.token}`)
+        .send({ name, permissions: [scope] })
+        .expect(201);
+      const token: unknown = response.body.data.token;
+      if (typeof token !== 'string') throw new Error('Expected an API credential token.');
+      return token;
+    };
+    try {
+      const otherProject = await ensureDefaultProject(database, other.membership.organizationId);
+      await request(other.app.getHttpServer())
+        .post('/api/monitors')
+        .query({ projectId: otherProject.id })
+        .set('Authorization', `Bearer ${other.signedIn.token}`)
+        .send({ name: 'Other service', url: 'https://another.example.test' })
+        .expect(201);
+
+      await http.get('/api/usage').expect(401);
+      await getUsage(signedIn.token)
+        .query({ workspaceId: other.membership.organizationId })
+        .expect(404);
+      await getUsage(signedIn.token).query({ workspaceId: 'invalid' }).expect(400);
+      const snapshot = await getUsage(signedIn.token)
+        .query({ workspaceId })
+        .expect('Cache-Control', 'private, no-store')
+        .expect(200);
+      expect(snapshot.body.data).toMatchObject({
+        monitors: { total: 0, limit: null, byType: { HTTP: 0 } },
+        teamSeats: { used: 1, limit: 100 },
+        subscribers: 0,
+        deliveries: { channels: 0, statusPageUpdates: 0, total: 0 },
+        history: { resolvedIncidentDays: 90, dnsChangesPerMonitor: 500 },
+      });
+
+      const scoped = await issueKey('Usage reader', 'usage:read');
+      const unrelated = await issueKey('Monitor reader', 'monitor:read');
+      await getUsage(unrelated).expect(403);
+      await getUsage(scoped).query({ workspaceId: other.membership.organizationId }).expect(404);
+
+      for (const [role, status] of [
+        ['owner', 200],
+        ['admin', 200],
+        ['editor', 403],
+        ['viewer', 403],
+      ] as const) {
+        await database.update(authMember).set({ role }).where(eq(authMember.id, membership.id));
+        await getUsage(signedIn.token).expect(status);
+        await getUsage(scoped).expect(status);
+      }
+    } finally {
+      await other.app.close();
+      await app.close();
+    }
+  });
+
+  it('reports the same seat limit that Better Auth enforces when a new member joins', async () => {
+    const { app, auth, signedIn, membership } = await signedInWorkspace();
+    const { organizationId } = membership;
+    try {
+      const entries = Array.from({ length: 100 }, () => ({
+        id: randomUUID(),
+        name: 'Seat fixture',
+        email: `${randomUUID()}@example.test`,
+      }));
+      await database.insert(authUser).values(entries);
+      // The owner already occupies the first seat; leave one user outside the workspace.
+      await database
+        .insert(authMember)
+        .values(
+          entries.slice(1).map((entry) => ({ organizationId, userId: entry.id, role: 'viewer' })),
+        );
+      const full = await request(app.getHttpServer())
+        .get('/api/usage')
+        .set('Authorization', `Bearer ${signedIn.token}`)
+        .expect(200);
+      expect(full.body.data.teamSeats).toEqual({ used: 100, limit: 100 });
+      await expect(
+        auth.api.addMember({ body: { organizationId, userId: entries[0]!.id, role: 'viewer' } }),
+      ).rejects.toMatchObject({ body: { code: 'ORGANIZATION_MEMBERSHIP_LIMIT_REACHED' } });
     } finally {
       await app.close();
     }

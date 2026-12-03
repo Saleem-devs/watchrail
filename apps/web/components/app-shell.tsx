@@ -8,6 +8,7 @@ import {
   Bell,
   Building2,
   CalendarDays,
+  ChartNoAxesColumn,
   ChevronRight,
   KeyRound,
   LayoutDashboard,
@@ -26,7 +27,7 @@ import {
 } from 'lucide-react';
 import { OrgSwitcher } from './org-switcher';
 import { ProjectSwitcher } from './project-switcher';
-import { useAuditLogAccess } from '../features/audit-log/use-audit-log-access';
+import { useWorkspaceAdminAccess } from '../lib/use-workspace-admin-access';
 import { MONITOR_TYPES, type MonitorType } from '../features/monitors/monitor-types';
 
 type Page =
@@ -41,6 +42,7 @@ type Page =
   | 'maintenance'
   | 'status-pages'
   | 'organization'
+  | 'usage'
   | 'audit-log'
   | 'secrets';
 type IconName =
@@ -57,6 +59,7 @@ type IconName =
   | 'credentials'
   | 'secrets'
   | 'menu'
+  | 'usage'
   | 'audit-log'
   | 'sidebar-control';
 
@@ -109,15 +112,21 @@ const projectNavigationGroups: { label: string; items: NavigationItem[] }[] = [
 function navigationGroups(
   projectId?: string,
   workspaceId?: string,
-  auditWorkspaceId?: string,
+  adminWorkspaceId?: string,
 ): { label: string; items: NavigationItem[] }[] {
-  const auditItem: NavigationItem[] = auditWorkspaceId
+  const adminItems: NavigationItem[] = adminWorkspaceId
     ? [
+        {
+          label: 'Usage',
+          page: 'usage',
+          icon: 'usage',
+          href: `/workspaces/${adminWorkspaceId}/usage`,
+        },
         {
           label: 'Audit log',
           page: 'audit-log',
           icon: 'audit-log',
-          href: `/workspaces/${auditWorkspaceId}/audit-log`,
+          href: `/workspaces/${adminWorkspaceId}/audit-log`,
         },
       ]
     : [];
@@ -140,7 +149,7 @@ function navigationGroups(
             icon: 'organization',
           },
           { label: 'Secrets', href: '/settings/secrets', page: 'secrets', icon: 'secrets' },
-          ...auditItem,
+          ...adminItems,
         ],
       },
     ];
@@ -164,7 +173,7 @@ function navigationGroups(
     ...projectNavigationGroups
       .slice(1)
       .map((group) =>
-        group.label === 'Workspace' ? { ...group, items: [...group.items, ...auditItem] } : group,
+        group.label === 'Workspace' ? { ...group, items: [...group.items, ...adminItems] } : group,
       ),
   ];
   return groups.map((group) =>
@@ -197,6 +206,7 @@ const shellIcons: Record<IconName, LucideIcon> = {
   credentials: KeyRound,
   secrets: LockKeyhole,
   'audit-log': History,
+  usage: ChartNoAxesColumn,
   menu: Menu,
   'sidebar-control': PanelLeft,
 };
@@ -351,7 +361,7 @@ function Navigation({
   const monitorsActive = page === 'monitors' || page === 'monitor-detail' || page === 'new-monitor';
   const [monitorsOpen, setMonitorsOpen] = useState(monitorsActive);
   const monitorNavigationId = useId();
-  const access = useAuditLogAccess(workspaceId);
+  const access = useWorkspaceAdminAccess(workspaceId);
 
   return (
     <nav aria-label="Workspace navigation" className="grid content-start gap-4">

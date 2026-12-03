@@ -1,8 +1,8 @@
 'use client';
 
-import { authClient } from '../../lib/auth-client';
+import { authClient } from './auth-client';
 
-export function useAuditLogAccess(expectedWorkspaceId?: string) {
+export function useWorkspaceAdminAccess(expectedWorkspaceId?: string) {
   const session = authClient.useSession();
   const member = authClient.useActiveMember();
   const workspaceId = session.data?.session.activeOrganizationId;

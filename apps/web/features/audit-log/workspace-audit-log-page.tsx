@@ -5,7 +5,7 @@ import { AppShell } from '../../components/app-shell';
 import { Button } from '../../components/ui/button';
 import { Select } from '../../components/ui/form-control';
 import { PageHeader } from '../../components/ui/page-header';
-import { useAuditLogAccess } from './use-audit-log-access';
+import { useWorkspaceAdminAccess } from '../../lib/use-workspace-admin-access';
 
 const resources = {
   monitor: 'Monitor',
@@ -201,7 +201,7 @@ function AuditEvents({ workspaceId, resourceType }: { workspaceId: string; resou
 }
 
 export function WorkspaceAuditLogPage({ workspaceId }: { workspaceId: string }) {
-  const access = useAuditLogAccess(workspaceId);
+  const access = useWorkspaceAdminAccess(workspaceId);
   const [resourceType, setResourceType] = useState('');
   return (
     <AppShell page="audit-log" workspaceId={workspaceId}>

@@ -498,6 +498,13 @@
       "when": 1796216726569,
       "tag": "0070_workspace_audit_log",
       "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1796255586815,
+      "tag": "0071_workspace_usage",
+      "breakpoints": true
     }
   ]
 }
