@@ -5,6 +5,7 @@ import type {
 } from './workspace-audit-types.js';
 import {
   check,
+  bigint,
   boolean,
   date,
   foreignKey,
@@ -2550,6 +2551,21 @@ export const notificationDeliveries = pgTable(
       'notification_deliveries_terminal_claim_cleared',
       sql`(${table.deliveredAt} is null and ${table.deadAt} is null and ${table.suppressedAt} is null) or ${table.claimToken} is null`,
     ),
+  ],
+);
+
+export const workspaceMonthlyNotificationUsage = pgTable(
+  'workspace_monthly_notification_usage',
+  {
+    organizationId: uuid('organization_id').notNull(),
+    monthStart: date('month_start').notNull(),
+    channels: bigint('channels', { mode: 'number' }).notNull().default(0),
+    statusPageUpdates: bigint('status_page_updates', { mode: 'number' }).notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.monthStart] }),
+    check('usage_month_first_day', sql`extract(day from ${t.monthStart}) = 1`),
+    check('usage_deliveries_nonnegative', sql`${t.channels} >= 0 and ${t.statusPageUpdates} >= 0`),
   ],
 );
 

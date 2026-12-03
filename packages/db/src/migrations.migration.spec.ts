@@ -485,7 +485,19 @@ describe('database migrations', () => {
         kept_source_time: true,
       },
     ]);
-    for (let index = auditIndex + 1; index < migrations.length; index += 1) {
+    const usageIndex = migrations.findIndex((migration) =>
+      migration.sql.some((statement) =>
+        statement.includes('CREATE TABLE "workspace_monthly_notification_usage"'),
+      ),
+    );
+    expect(usageIndex).toBeGreaterThan(auditIndex);
+    for (let index = auditIndex + 1; index < usageIndex; index += 1) {
+      await applyMigration(migrations, index);
+    }
+    await verifyDeliveryUsageUpgrade(installed.status_page_id, () =>
+      applyMigration(migrations, usageIndex),
+    );
+    for (let index = usageIndex + 1; index < migrations.length; index += 1) {
       await applyMigration(migrations, index);
     }
     const appearance = await connection.db.execute(sql`
@@ -995,6 +1007,103 @@ describe('database migrations', () => {
       },
     ]);
   });
+
+  async function verifyDeliveryUsageUpgrade(pageId: string, upgrade: () => Promise<void>) {
+    const org = existingMonitor.organizationId;
+    const { pool } = connection;
+    await pool.query(
+      `
+      insert into notification_deliveries (
+        organization_id, event_id, endpoint_id, endpoint_version_id, delivery_sequence,
+        created_at, attempt_count, delivered_at
+      )
+      select organization_id, event_id, endpoint_id, endpoint_version_id, n,
+        now() - interval '2 months', n, case n when 1 then now() when 2 then now() - interval '1 month' end
+      from notification_deliveries cross join generate_series(1, 3) n where id = $1
+    `,
+      [legacyNotificationDeliveryId],
+    );
+    const {
+      rows: [subscriber],
+    } = await pool.query<{ id: string; generation: string }>(
+      `
+      insert into status_page_subscribers (organization_id, status_page_id, email_hash, encrypted_details,
+        generation, verification_hash, unsubscribe_hash, expires_at)
+      values ($1, $2, 'fixture', '{}', gen_random_uuid(), 'verify', 'unsubscribe', now() + interval '1 day')
+      returning id, generation
+    `,
+      [org, pageId],
+    );
+    const sub = subscriber!;
+    const source = [org, pageId, sub.id, sub.generation];
+    await pool.query(
+      `
+      insert into status_page_email_deliveries (organization_id, status_page_id, subscriber_id,
+        generation, kind, encrypted_payload, state, completed_at)
+      values ($1, $2, $3, $4, 'VERIFY', '{}', 'DELIVERED', now())
+    `,
+      source,
+    );
+    await pool.query(
+      `
+      with e as (
+        insert into status_page_email_events (organization_id, status_page_id, source_key, subject, body)
+        values ($1,$2,'fixture-1','Incident','Update'), ($1,$2,'fixture-2','Incident','Resolution')
+        returning id, source_key
+      )
+      insert into status_page_email_deliveries (organization_id, status_page_id, subscriber_id,
+        generation, event_id, kind, state, attempt_count, completed_at)
+      select $1, $2, $3, $4, id, 'EVENT',
+        case when source_key='fixture-1' then 'DELIVERED' else 'PENDING' end, 3,
+        case when source_key='fixture-1' then now() end
+      from e
+    `,
+      source,
+    );
+    await upgrade();
+    const totals = async () =>
+      (
+        await pool.query<{ channels: number; status_page_updates: number }>(
+          `
+      select channels::int, status_page_updates::int from workspace_monthly_notification_usage
+      where organization_id = $1 and month_start = date_trunc('month', now() at time zone 'UTC')::date
+    `,
+          [org],
+        )
+      ).rows;
+    expect(await totals()).toEqual([{ channels: 1, status_page_updates: 1 }]);
+
+    // A rolled-back acknowledgment cannot charge usage. Repeated writes to a completed
+    // delivery and multiple transport attempts also count as a single notification.
+    const completeChannel = `update notification_deliveries set delivered_at=coalesce(delivered_at, now())
+      where organization_id=$1 and event_id=$2 and delivery_sequence=3`;
+    const tx = await pool.connect();
+    try {
+      await tx.query('begin');
+      await tx.query(completeChannel, [org, legacyNotificationEventId]);
+    } finally {
+      await tx.query('rollback');
+      tx.release();
+    }
+    expect(await totals()).toEqual([{ channels: 1, status_page_updates: 1 }]);
+    await Promise.all([
+      pool.query(completeChannel, [org, legacyNotificationEventId]),
+      pool.query(completeChannel, [org, legacyNotificationEventId]),
+    ]);
+    await pool.query(
+      `
+      update status_page_email_deliveries set state='DELIVERED', completed_at=coalesce(completed_at,now())
+      where subscriber_id=$1 and kind='EVENT'
+    `,
+      [sub.id],
+    );
+    await pool.query('delete from status_page_subscribers where id=$1', [sub.id]);
+    await pool.query(
+      'delete from notification_deliveries where event_id=$1 and delivery_sequence > 0',
+      [legacyNotificationEventId],
+    );
+    expect(await totals()).toEqual([{ channels: 2, status_page_updates: 2 }]);
+  }
 
   async function applyMigration(
     migrations: ReturnType<typeof readMigrationFiles>,

@@ -7,13 +7,13 @@ vi.mock('./org-switcher', () => ({
   OrgSwitcher: () => <button type="button">Acme workspace</button>,
 }));
 
-const auditAccess = vi.hoisted(() =>
+const adminAccess = vi.hoisted(() =>
   vi.fn((): { status: string; workspaceId?: string } => ({ status: 'denied' })),
 );
-vi.mock('../features/audit-log/use-audit-log-access', () => ({ useAuditLogAccess: auditAccess }));
+vi.mock('../lib/use-workspace-admin-access', () => ({ useWorkspaceAdminAccess: adminAccess }));
 
 describe('AppShell', () => {
-  it('links the workspace and project menus to the authorized workspace’s audit log', async () => {
+  it('links the workspace and project menus to the authorized workspace’s admin pages', async () => {
     const user = userEvent.setup();
     const view = render(
       <AppShell page="projects" workspaceId="org-1">
@@ -21,8 +21,9 @@ describe('AppShell', () => {
       </AppShell>,
     );
     expect(screen.queryByRole('link', { name: 'Audit log' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Usage' })).toBeNull();
     try {
-      auditAccess.mockReturnValue({ status: 'allowed', workspaceId: 'org-1' });
+      adminAccess.mockReturnValue({ status: 'allowed', workspaceId: 'org-1' });
       view.rerender(
         <AppShell page="audit-log" workspaceId="org-1">
           Audit history
@@ -33,19 +34,30 @@ describe('AppShell', () => {
         'page',
       );
       view.rerender(
+        <AppShell page="usage" workspaceId="org-1">
+          Workspace usage
+        </AppShell>,
+      );
+      expect(screen.getByRole('link', { name: 'Usage' })).toHaveAttribute('aria-current', 'page');
+      expect(screen.getByRole('link', { name: 'Audit log' })).not.toHaveAttribute('aria-current');
+      view.rerender(
         <AppShell page="overview" projectId="project-1">
           Project overview
         </AppShell>,
       );
       await user.click(screen.getByRole('button', { name: 'Open workspace navigation' }));
       for (const nav of screen.getAllByRole('navigation', { name: 'Workspace navigation' })) {
+        expect(within(nav).getByRole('link', { name: 'Usage' })).toHaveAttribute(
+          'href',
+          '/workspaces/org-1/usage',
+        );
         expect(within(nav).getByRole('link', { name: 'Audit log' })).toHaveAttribute(
           'href',
           '/workspaces/org-1/audit-log',
         );
       }
     } finally {
-      auditAccess.mockReturnValue({ status: 'denied' });
+      adminAccess.mockReturnValue({ status: 'denied' });
     }
   });
 

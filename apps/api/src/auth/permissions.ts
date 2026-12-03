@@ -72,8 +72,9 @@ export const PERMISSIONS = {
   ORGANIZATION_DELETE: 'organization:delete',
   ORGANIZATION_TRANSFER: 'organization:transfer',
 
-  // Workspace audit trail
+  // Workspace audit and usage reports
   AUDIT_READ: 'audit:read',
+  USAGE_READ: 'usage:read',
 
   // API credentials
   API_KEY_READ: 'apiKey:read',
@@ -124,6 +125,7 @@ const EDITOR_PERMISSIONS: Permission[] = [
 const ADMIN_PERMISSIONS: Permission[] = [
   ...EDITOR_PERMISSIONS,
   PERMISSIONS.AUDIT_READ,
+  PERMISSIONS.USAGE_READ,
   PERMISSIONS.MONITOR_DELETE,
   PERMISSIONS.PROBE_MANAGE,
   PERMISSIONS.MEMBER_INVITE,

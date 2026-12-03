@@ -10,7 +10,7 @@ import {
 
 type Transaction = Parameters<Parameters<WatchrailDatabase['transaction']>[0]>[0];
 
-const RETAINED_CHANGES_PER_MONITOR = 500;
+export const DNS_RECORD_CHANGES_RETAINED_PER_MONITOR = 500;
 const COMPARABLE_DNS_REASONS = new Set(['RECORDS_MATCHED', 'RECORD_MISMATCH', 'NO_RECORDS']);
 
 export interface DnsRecordObservation {
@@ -221,7 +221,7 @@ export async function applyDnsRecordObservation(
         where ${dnsRecordChanges.organizationId} = ${observation.organizationId}
           and ${dnsRecordChanges.monitorId} = ${observation.monitorId}
         order by ${dnsRecordChanges.confirmedAt} desc, ${dnsRecordChanges.id} desc
-        offset ${RETAINED_CHANGES_PER_MONITOR}
+        offset ${DNS_RECORD_CHANGES_RETAINED_PER_MONITOR}
       )
   `);
 }

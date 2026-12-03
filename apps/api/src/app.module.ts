@@ -30,6 +30,7 @@ import {
 } from './modules/probes/probe-machine-auth.js';
 import { OrganizationsController } from './modules/organizations/organizations.controller.js';
 import { WorkspaceAuditController } from './modules/audit-log/workspace-audit.controller.js';
+import { WorkspaceUsageController } from './modules/usage/workspace-usage.controller.js';
 import { OrganizationsModule } from './modules/organizations/organizations.module.js';
 import { ApiCredentialsController } from './modules/api-credentials/api-credentials.controller.js';
 import { ApiCredentialsModule } from './modules/api-credentials/api-credentials.module.js';
@@ -67,7 +68,7 @@ import { SlackChannelsModule } from './modules/slack-channels/slack-channels.mod
     EmailChannelsModule,
     SlackChannelsModule,
   ],
-  controllers: [WorkspaceAuditController],
+  controllers: [WorkspaceAuditController, WorkspaceUsageController],
   providers: [
     DevelopmentIdentityMiddleware,
     ProbeMachineNoStoreMiddleware,
@@ -109,6 +110,7 @@ export class AppModule implements NestModule {
         StatusDomainsController,
         WebhookEndpointsController,
         WorkspaceAuditController,
+        WorkspaceUsageController,
         OrganizationsController,
         ProjectsController,
         ApiCredentialsController,

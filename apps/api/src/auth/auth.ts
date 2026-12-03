@@ -36,6 +36,9 @@ import {
 } from '../infrastructure/mail/mail.js';
 import { organizationAccessControl, organizationRoles } from './permissions.js';
 
+// Better Auth's existing membership cap, shared with the workspace usage display.
+export const WORKSPACE_MEMBER_LIMIT = 100;
+
 export interface AuthConfig {
   baseUrl: string;
   secret: string;
@@ -121,6 +124,7 @@ export function createAuth(db: NodePgDatabase<Record<string, unknown>>, config: 
       organization({
         allowUserToCreateOrganization: true,
         creatorRole: 'owner',
+        membershipLimit: WORKSPACE_MEMBER_LIMIT,
         ac: organizationAccessControl,
         roles: organizationRoles,
         sendInvitationEmail: async (invitation) => {
